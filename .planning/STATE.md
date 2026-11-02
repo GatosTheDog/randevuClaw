@@ -5,16 +5,16 @@ milestone_name: UX & Trust Polish
 current_phase: 26
 current_phase_name: Confirmation & Approval Policy
 status: planning
-stopped_at: Completed 25.1-06-PLAN.md
-last_updated: "2026-10-02T11:08:22.632Z"
+stopped_at: "Completed 261102-az0-PLAN.md (quick task: rebook last month's recurring slots)"
+last_updated: "2026-11-02T06:35:56.549Z"
 last_activity: 2026-10-02
 last_activity_desc: Phase 25.1 complete, transitioned to Phase 26
 progress:
   total_phases: 6
-  completed_phases: 1
-  total_plans: 11
-  completed_plans: 6
-  percent: 17
+  completed_phases: 6
+  total_plans: 20
+  completed_plans: 20
+  percent: 100
 ---
 
 # Project State
@@ -113,6 +113,7 @@ Last activity: 2026-10-02 — Phase 25.1 complete, transitioned to Phase 26
 | Phase 25.1 P04 | 20min | 3 tasks | 11 files |
 | Phase 25.1 P05 | 20min | 2 tasks | 4 files |
 | Phase 25.1 P06 | 20min | 3 tasks | 8 files |
+| Phase quick P261102-az0 | 15min | 5 tasks | 9 files |
 
 ## Accumulated Context
 
@@ -232,6 +233,9 @@ Recent decisions affecting current work:
 - [Phase ?]: [25.1-03] handleGoogleAuthRevoked: only the caller that actually clears the token sends the reconnect message; sweep pauses a business without burning retries when token cleared
 - [Phase ?]: [25.1-04] OAuth state is DB-backed single-use hash; callback derives businessId only from state row; scope calendar.events; live consent check deferred pending Google Cloud setup + deploy
 - [Phase ?]: 25.1-05: escl approve re-reads booking and requires businessId match before calendar processing
+- [Phase ?]: Quick 261102-az0: applied migration 0016 to live Neon DB only (local randevuclaw_test Postgres unreachable in execution environment)
+- [Phase ?]: Quick 261102-az0: approveSessionBooking/rejectSessionBooking extracted as message-free shared helpers so rbk: batched approval can aggregate into ONE owner message instead of looping sbk: per booking
+- [Phase ?]: Quick 261102-az0: setRebookGroupIdForBookings is called unconditionally for every rebook batch, including a 1-booking batch, so owner approval always goes through the rbk: group path
 
 ### Pending Todos
 
@@ -243,16 +247,17 @@ Recent decisions affecting current work:
 
 ### Quick Tasks Completed
 
-| # | Description | Date | Commit | Directory |
-|---|-------------|------|--------|-----------|
-| 260716-heo | keyboard buttons UX | 2026-07-16 | 0425059 | [260716-heo-keyboard-buttons-ux](./quick/260716-heo-keyboard-buttons-ux/) |
-| 260716-hxo | streamline hours onboarding: single time range + split hours | 2026-07-16 | 587f338 | [260716-hxo-streamline-hours-onboarding-single-time-](./quick/260716-hxo-streamline-hours-onboarding-single-time-/) |
-| 260716-oaa | AI-powered owner agent: Gemini NLU replaces keyword matching | 2026-07-16 | 14fe0d1 | [260716-oaa-ai-owner-agent](./quick/260716-oaa-ai-owner-agent/) |
-| 260725-hlh | fix silent-hang bug — add Gemini API request timeout | 2026-07-25 | cbb7310 | [260725-hlh-fix-silent-hang-bug-add-gemini-api-reque](./quick/260725-hlh-fix-silent-hang-bug-add-gemini-api-reque/) |
-| 260726-vfm | show resolved client name (not phone/telegram id) in owner notifications | 2026-07-26 | e82b49f | [260726-vfm-show-resolved-client-name-not-phone-tele](./quick/260726-vfm-show-resolved-client-name-not-phone-tele/) |
-| 261008-n4y | Weekly 7-day calendar grid for client booking dates | 2026-10-08 | HEAD | [261008-n4y-telegram-booking-weekly-7-day-calendar-b](./quick/261008-n4y-telegram-booking-weekly-7-day-calendar-b/) |
-| 261008-o7k | Book weekly repeats of a session in one tap | 2026-10-08 | HEAD | [261008-o7k-book-weekly-repeats-of-session](./quick/261008-o7k-book-weekly-repeats-of-session/) |
-| 261008-p3x | Pick specific dates when booking repeats | 2026-10-08 | HEAD | [261008-p3x-pick-specific-session-dates](./quick/261008-p3x-pick-specific-session-dates/) |
+| # | Description | Date | Commit | Status | Directory |
+|---|-------------|------|--------|--------|-----------|
+| 260716-heo | keyboard buttons UX | 2026-07-16 | 0425059 | | [260716-heo-keyboard-buttons-ux](./quick/260716-heo-keyboard-buttons-ux/) |
+| 260716-hxo | streamline hours onboarding: single time range + split hours | 2026-07-16 | 587f338 | | [260716-hxo-streamline-hours-onboarding-single-time-](./quick/260716-hxo-streamline-hours-onboarding-single-time-/) |
+| 260716-oaa | AI-powered owner agent: Gemini NLU replaces keyword matching | 2026-07-16 | 14fe0d1 | | [260716-oaa-ai-owner-agent](./quick/260716-oaa-ai-owner-agent/) |
+| 260725-hlh | fix silent-hang bug — add Gemini API request timeout | 2026-07-25 | cbb7310 | | [260725-hlh-fix-silent-hang-bug-add-gemini-api-reque](./quick/260725-hlh-fix-silent-hang-bug-add-gemini-api-reque/) |
+| 260726-vfm | show resolved client name (not phone/telegram id) in owner notifications | 2026-07-26 | e82b49f | | [260726-vfm-show-resolved-client-name-not-phone-tele](./quick/260726-vfm-show-resolved-client-name-not-phone-tele/) |
+| 261008-n4y | Weekly 7-day calendar grid for client booking dates | 2026-10-08 | HEAD | | [261008-n4y-telegram-booking-weekly-7-day-calendar-b](./quick/261008-n4y-telegram-booking-weekly-7-day-calendar-b/) |
+| 261008-o7k | Book weekly repeats of a session in one tap | 2026-10-08 | HEAD | | [261008-o7k-book-weekly-repeats-of-session](./quick/261008-o7k-book-weekly-repeats-of-session/) |
+| 261008-p3x | Pick specific dates when booking repeats | 2026-10-08 | HEAD | | [261008-p3x-pick-specific-session-dates](./quick/261008-p3x-pick-specific-session-dates/) |
+| 261102-az0 | Rebook last month's recurring slots with one batched owner approval | 2026-11-02 | 7c60073 | Verified | [261102-az0-rebook-last-month-s-recurring-slots-with](./quick/261102-az0-rebook-last-month-s-recurring-slots-with/) |
 
 ### Blockers/Concerns
 
@@ -336,8 +341,8 @@ Items acknowledged and deferred at v1.6 milestone close on 2026-07-28:
 
 ## Session Continuity
 
-Last session: 2026-10-02T10:58:49.664Z
-Stopped at: Completed 25.1-06-PLAN.md
+Last session: 2026-11-02T06:35:50.880Z
+Stopped at: Completed 261102-az0-PLAN.md (quick task: rebook last month's recurring slots)
 Resume file: None
 
 **Phase 12 Plan 01 completed:** a940588, 6c5830e, 7d64f85
