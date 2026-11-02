@@ -17,6 +17,7 @@ import {
   updateBookingStatus,
   updateBookingOwnerMessageId,
   findServiceById,
+  setRebookGroupIdForBookings,
 } from '../../database/queries';
 import { sendEscalationToAdmin, EscalationReason } from '../escalation';
 import {
@@ -28,7 +29,7 @@ import {
 } from '../client';
 import { logger } from '../../utils/logger';
 import { listSessions, bookSessionInstance, findSessionInstanceById } from '../../session/manager';
-import { BACK_MENU_LABELS } from '../../utils/greek-messages';
+import { BACK_MENU_LABELS, CONFIRM_LABELS } from '../../utils/greek-messages';
 import { hoursUntilSession, isoDateInAthens, formatExpiryDateGreek } from '../../utils/timezone';
 import { buildWeekGridRows, callbackIdToDate, formatDateButtonLabel } from '../../utils/date-picker';
 import { checkEnforcementAndGetMembership } from '../../billing/enforcement';
@@ -43,6 +44,11 @@ import { appendCancelCalendarNote } from '../../calendar/client-link';
 import { db } from '../../database/db';
 import { sessionInstances, sessionCatalog } from '../../database/schema';
 import { eq } from 'drizzle-orm';
+import {
+  resolveRebookCandidates,
+  formatRebookDateLabel,
+  UNAVAILABLE_REASON_GREEK,
+} from '../../session/rebook-recurring';
 
 // Exported so telegram.ts can use it in the parseCallbackData return union.
 // Discriminant field: clientMenuAction — unique across all existing result types
@@ -93,12 +99,24 @@ export async function showClientRootMenu(chatId: string, business: Business): Pr
     ],
   ];
 
-  const menuText = `Καλώς ήρθες! Τι θέλεις να κάνεις;
+  // Quick task 261102-az0 (R7): rebook entry point only makes sense for
+  // fixed_sessions businesses (showRebookPreview itself also guards this,
+  // but the button is only shown here to avoid a dead-end tap).
+  if (business.bookingMode === 'fixed_sessions') {
+    const callbackDataRebook = 'cmenu:rebook';
+    assertCallbackDataSize(callbackDataRebook);
+    keyboard.push([{ text: 'Επανάληψη περασμένου μήνα', callback_data: callbackDataRebook }]);
+  }
+
+  let menuText = `Καλώς ήρθες! Τι θέλεις να κάνεις;
 
 1. ${bookingButtonText}
 2. Οι κρατήσεις μου
 3. Ακύρωση κράτησης
 4. Υπόλοιπο μαθημάτων`;
+  if (business.bookingMode === 'fixed_sessions') {
+    menuText += '\n5. Επανάληψη περασμένου μήνα';
+  }
 
   await sendTelegramMessageWithKeyboard(chatId, menuText, keyboard);
 }
@@ -331,7 +349,7 @@ export async function showBookConfirm(
  * senderTelegramId === chatId for private Telegram chats.
  */
 type BookOneResult =
-  | { kind: 'success'; session: { sessionDate: string; sessionTime: string } }
+  | { kind: 'success'; session: { sessionDate: string; sessionTime: string }; bookingId: number }
   | { kind: 'not_allowed' }
   | { kind: 'not_found' }
   | { kind: 'full' }
@@ -342,11 +360,17 @@ type BookOneResult =
  * Books one session instance for the client: enforcement gate, booking,
  * owner approval notification. Returns the outcome without messaging the
  * client, so single and series flows share it.
+ *
+ * `notifyOwner` (quick task 261102-az0, default true): when false, the
+ * per-booking owner alert below is skipped entirely — used by the rebook
+ * batch flow (handleRebookExecute), which sends its own single aggregate
+ * owner message covering the whole batch instead of one per booking.
  */
 async function bookOneInstance(
   business: Business,
   senderTelegramId: string,
-  instanceId: number
+  instanceId: number,
+  notifyOwner: boolean = true
 ): Promise<BookOneResult> {
   const enforcementResult = await checkEnforcementAndGetMembership(
     business.id,
@@ -395,36 +419,38 @@ async function bookOneInstance(
   // function-executor.ts). Phase 22 (OWNR-05/06): session bookings are now
   // created pending_owner_approval by default, so this sends an
   // Έγκριση/Απόρριψη approval keyboard instead of a plain informational alert.
-  try {
-    if (business.ownerTelegramId && business.botToken) {
-      const clientDisplayName = (await getClientName(business.id, senderTelegramId)) ?? senderTelegramId;
-      const ownerText =
-        'Νέα κράτηση αναμονής:\nΗμερομηνία: ' +
-        session.sessionDate +
-        '\nΏρα: ' +
-        session.sessionTime +
-        '\nΠελάτης: ' +
-        clientDisplayName;
-      const approveData = `sbk:approve:${bookingId}`;
-      const rejectData = `sbk:reject:${bookingId}`;
-      assertCallbackDataSize(approveData);
-      assertCallbackDataSize(rejectData);
-      await botTokenStore.run(business.botToken, async () => {
-        const msgResp = await sendTelegramMessageWithKeyboard(business.ownerTelegramId!, ownerText, [
-          [
-            { text: 'Έγκριση', callback_data: approveData },
-            { text: 'Απόρριψη', callback_data: rejectData },
-          ],
-        ]);
-        await updateBookingOwnerMessageId(bookingId, msgResp.messageId);
-      });
+  if (notifyOwner) {
+    try {
+      if (business.ownerTelegramId && business.botToken) {
+        const clientDisplayName = (await getClientName(business.id, senderTelegramId)) ?? senderTelegramId;
+        const ownerText =
+          'Νέα κράτηση αναμονής:\nΗμερομηνία: ' +
+          session.sessionDate +
+          '\nΏρα: ' +
+          session.sessionTime +
+          '\nΠελάτης: ' +
+          clientDisplayName;
+        const approveData = `sbk:approve:${bookingId}`;
+        const rejectData = `sbk:reject:${bookingId}`;
+        assertCallbackDataSize(approveData);
+        assertCallbackDataSize(rejectData);
+        await botTokenStore.run(business.botToken, async () => {
+          const msgResp = await sendTelegramMessageWithKeyboard(business.ownerTelegramId!, ownerText, [
+            [
+              { text: 'Έγκριση', callback_data: approveData },
+              { text: 'Απόρριψη', callback_data: rejectData },
+            ],
+          ]);
+          await updateBookingOwnerMessageId(bookingId, msgResp.messageId);
+        });
+      }
+    } catch (err) {
+      logger.error({ err, businessId: business.id, senderTelegramId, instanceId }, 'Owner booking notification failed (best-effort)');
     }
-  } catch (err) {
-    logger.error({ err, businessId: business.id, senderTelegramId, instanceId }, 'Owner booking notification failed (best-effort)');
   }
 
   logger.info({ businessId: business.id, senderTelegramId, instanceId }, 'client session booked');
-  return { kind: 'success', session };
+  return { kind: 'success', session, bookingId };
 }
 
 /**
@@ -613,6 +639,172 @@ export async function handleBookSeriesExecute(
   const backKeyboard: InlineKeyboard = [
     [{ text: BACK_MENU_LABELS.CLIENT, callback_data: 'cmenu:root' }],
   ];
+  await sendTelegramMessageWithKeyboard(chatId, 'Τι άλλο θέλεις να κάνεις;', backKeyboard);
+}
+
+// ---------------------------------------------------------------------------
+// Quick task 261102-az0: rebook last month's recurring weekly class slots
+// ---------------------------------------------------------------------------
+
+/**
+ * Shows the client the exact resolved calendar dates that a "rebook last
+ * month's recurring slots" request would book, with unavailable dates
+ * listed separately by reason. Confirming (cmenu:rebook:yes) never carries
+ * any candidate state in its callback_data — handleRebookExecute always
+ * recomputes resolveRebookCandidates fresh (T-quick-02), so this preview is
+ * purely informational.
+ */
+export async function showRebookPreview(
+  chatId: string,
+  business: Business,
+  senderTelegramId: string
+): Promise<void> {
+  if (business.bookingMode !== 'fixed_sessions') {
+    const keyboard: InlineKeyboard = [
+      [{ text: BACK_MENU_LABELS.CLIENT, callback_data: 'cmenu:root' }],
+    ];
+    await sendTelegramMessageWithKeyboard(
+      chatId,
+      'Για κράτηση ραντεβού, γράψε μου στο chat τι θέλεις να κλείσεις.',
+      keyboard
+    );
+    return;
+  }
+
+  const { bookable, unavailable } = await resolveRebookCandidates(business.id, senderTelegramId);
+
+  const backButton = { text: BACK_MENU_LABELS.CLIENT, callback_data: 'cmenu:root' };
+  assertCallbackDataSize(backButton.callback_data);
+
+  if (bookable.length === 0 && unavailable.length === 0) {
+    await sendTelegramMessageWithKeyboard(
+      chatId,
+      'Δεν βρέθηκαν κρατήσεις τον προηγούμενο μήνα για επανάληψη.',
+      [[backButton]]
+    );
+    return;
+  }
+
+  let text = '';
+  if (bookable.length > 0) {
+    text += `Θα κλείσουν:\n${bookable.map((c) => `• ${formatRebookDateLabel(c)}`).join('\n')}`;
+  }
+  if (unavailable.length > 0) {
+    text += `${text ? '\n\n' : ''}Δεν θα κλειστούν:\n${unavailable
+      .map((c) => `• ${formatRebookDateLabel(c)} (${UNAVAILABLE_REASON_GREEK[c.reason]})`)
+      .join('\n')}`;
+  }
+
+  const keyboard: InlineKeyboard = [];
+  if (bookable.length > 0) {
+    const yesData = 'cmenu:rebook:yes';
+    assertCallbackDataSize(yesData);
+    keyboard.push([{ text: 'Ναι, κράτηση', callback_data: yesData }, backButton]);
+  } else {
+    keyboard.push([backButton]);
+  }
+
+  await sendTelegramMessageWithKeyboard(chatId, text, keyboard);
+}
+
+/**
+ * Executes the rebook batch after the client confirms (cmenu:rebook:yes).
+ * Recomputes resolveRebookCandidates fresh — never trusts anything carried
+ * from the preview step. Books every bookable candidate sequentially with
+ * notifyOwner=false (owner is notified once, below, for the whole batch),
+ * then tags every successfully booked id with the SAME rebookGroupId
+ * (the batch's own first booking id) via setRebookGroupIdForBookings so a
+ * single rbk:approve/reject tap can resolve the entire batch.
+ */
+export async function handleRebookExecute(
+  chatId: string,
+  business: Business,
+  senderTelegramId: string
+): Promise<void> {
+  const { bookable } = await resolveRebookCandidates(business.id, senderTelegramId);
+
+  const backKeyboard: InlineKeyboard = [
+    [{ text: BACK_MENU_LABELS.CLIENT, callback_data: 'cmenu:root' }],
+  ];
+
+  if (bookable.length === 0) {
+    await sendTelegramMessageWithKeyboard(
+      chatId,
+      'Δεν υπάρχουν πλέον διαθέσιμες ημερομηνίες για κράτηση.',
+      backKeyboard
+    );
+    return;
+  }
+
+  const bookedIds: number[] = [];
+  const bookedLabels: string[] = [];
+  const failedLabels: string[] = [];
+
+  for (const c of bookable) {
+    const res = await bookOneInstance(business, senderTelegramId, c.instanceId, false);
+    if (res.kind === 'success') {
+      bookedIds.push(res.bookingId);
+      bookedLabels.push(formatRebookDateLabel(c));
+    } else {
+      failedLabels.push(formatRebookDateLabel(c));
+      if (res.kind === 'not_allowed') break; // no active membership / credits left — later dates would fail too
+    }
+  }
+
+  if (bookedIds.length === 0) {
+    await sendTelegramMessageWithKeyboard(
+      chatId,
+      'Δεν ήταν δυνατή η κράτηση κανενός μαθήματος.',
+      backKeyboard
+    );
+    return;
+  }
+
+  // Always set, even for a single booking — the owner-approval lookup
+  // always goes through the group path.
+  await setRebookGroupIdForBookings(business.id, bookedIds, bookedIds[0]);
+
+  // Owner notification — best-effort, same pattern as bookOneInstance's own
+  // owner-notification block, but ONE message for the whole batch.
+  try {
+    if (business.ownerTelegramId && business.botToken) {
+      const clientDisplayName = (await getClientName(business.id, senderTelegramId)) ?? senderTelegramId;
+      const ownerText =
+        'Αίτημα επανάληψης κρατήσεων — ' +
+        clientDisplayName +
+        ':\n' +
+        bookedLabels.map((l) => `• ${l}`).join('\n');
+      const approveData = `rbk:approve:${bookedIds[0]}`;
+      const rejectData = `rbk:reject:${bookedIds[0]}`;
+      assertCallbackDataSize(approveData);
+      assertCallbackDataSize(rejectData);
+      await botTokenStore.run(business.botToken, async () => {
+        const msgResp = await sendTelegramMessageWithKeyboard(business.ownerTelegramId!, ownerText, [
+          [
+            { text: CONFIRM_LABELS.APPROVE, callback_data: approveData },
+            { text: CONFIRM_LABELS.REJECT, callback_data: rejectData },
+          ],
+        ]);
+        for (const id of bookedIds) {
+          await updateBookingOwnerMessageId(id, msgResp.messageId);
+        }
+      });
+    }
+  } catch (err) {
+    logger.error({ err, businessId: business.id, senderTelegramId }, 'Owner rebook batch notification failed (best-effort)');
+  }
+
+  let clientText =
+    'Το αίτημά σας στάλθηκε στον διαχειριστή για ' +
+    bookedLabels.length +
+    ' μαθήματα:\n' +
+    bookedLabels.map((l) => `• ${l}`).join('\n') +
+    '\nΑναμονή επιβεβαίωσης...';
+  if (failedLabels.length > 0) {
+    clientText += `\n\nΔεν ήταν δυνατή η κράτηση για:\n${failedLabels.map((l) => `• ${l}`).join('\n')}`;
+  }
+  await sendTelegramMessage(chatId, clientText);
+
   await sendTelegramMessageWithKeyboard(chatId, 'Τι άλλο θέλεις να κάνεις;', backKeyboard);
 }
 
@@ -954,6 +1146,15 @@ export async function handleClientMenuCallback(
         // chatId === senderTelegramId for private Telegram chats
         await handleBookSessionExecute(chatId, business, chatId, result.id);
       }
+      break;
+
+    // Quick task 261102-az0: rebook last month's recurring weekly slots
+    case clientMenuAction === 'rebook':
+      await showRebookPreview(chatId, business, chatId);
+      break;
+
+    case clientMenuAction === 'rebook:yes':
+      await handleRebookExecute(chatId, business, chatId);
       break;
 
     case clientMenuAction === 'book:pick':
