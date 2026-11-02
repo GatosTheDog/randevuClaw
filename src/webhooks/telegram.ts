@@ -15,6 +15,7 @@ import {
   updateClientConsentGiven,
   findBusinessByWebhookId,
   withBusinessContext,
+  findBookingsByRebookGroupId,
 } from '../database/queries';
 import { getOrCreateClientRelationship, CONSENT_PROMPT_GREEK_TEMPLATE, CONSENT_KEYBOARD } from '../consent/checker';
 import { answerCallbackQuery, editTelegramMessageReplyMarkup, sendTelegramMessage, sendTelegramMessageWithKeyboard, botTokenStore, InlineKeyboard } from '../telegram/client';
@@ -618,6 +619,12 @@ export type SessionBookingCallbackResult = {
   sbkAction: 'approve' | 'reject';
   bookingId: number;
 };
+// Quick task 261102-az0 (R5/R6): owner approve/reject tap on an entire
+// "rebook last month's recurring slots" batch — rbk:<approve|reject>:<rebookGroupId>.
+export type RebookGroupCallbackResult = {
+  rbkAction: 'approve' | 'reject';
+  rebookGroupId: number;
+};
 // Phase 26 (CONF-01): owner confirm/abort tap on one of the 4 non-cancel_session
 // free-chat destructive tool-call confirmations — otc:<action>:<id>[:<secondId>]:<yes|no>.
 // Structurally identical to OwnerToolConfirmParams (ai-owner-agent.ts) so the
@@ -636,7 +643,7 @@ export type ConsentCallbackResult = { consentAction: 'yes' | 'no' };
 
 export function parseCallbackData(
   data: string | undefined
-): BookingCallbackResult | BillingCallbackResult | SlotlessCallbackResult | RenewalCallbackResult | EscalationCallbackResult | MenuCallbackResult | ClientMenuCallbackResult | SessionBookingCallbackResult | OwnerToolConfirmCallbackResult | ConsentCallbackResult | null {
+): BookingCallbackResult | BillingCallbackResult | SlotlessCallbackResult | RenewalCallbackResult | EscalationCallbackResult | MenuCallbackResult | ClientMenuCallbackResult | SessionBookingCallbackResult | RebookGroupCallbackResult | OwnerToolConfirmCallbackResult | ConsentCallbackResult | null {
   // Existing booking action pattern (unchanged — T-02-17)
   const bookingMatch = data?.match(/^(approve|reject|client_cancel)_(\d+)$/);
   if (bookingMatch) {
@@ -724,6 +731,16 @@ export function parseCallbackData(
     return {
       sbkAction: sbkMatch[1] as 'approve' | 'reject',
       bookingId: Number(sbkMatch[2]),
+    };
+  }
+
+  // Quick task 261102-az0: owner approve/reject on an entire rebook batch —
+  // rbk:<approve|reject>:<rebookGroupId>
+  const rbkMatch = data?.match(/^rbk:(approve|reject):(\d+)$/);
+  if (rbkMatch) {
+    return {
+      rbkAction: rbkMatch[1] as 'approve' | 'reject',
+      rebookGroupId: Number(rbkMatch[2]),
     };
   }
 
@@ -815,6 +832,114 @@ async function handleClientCancelCallback(
     senderTelegramId,
     appendCancelCalendarNote('Το ραντεβού σας ακυρώθηκε.', booking.bookingStatus === 'confirmed')
   );
+}
+
+/**
+ * Quick task 261102-az0: approves one pending session booking. Extracted
+ * from the single-booking sbkAction branch so the new batched rbkAction
+ * branch (owner approves an entire rebook group in one tap) can reuse the
+ * exact same CAS/cascade/calendar/client-notify logic without duplicating
+ * it. Message-sending stays the CALLER's job (not done here) — this is
+ * what lets the group path aggregate into one owner message instead of
+ * spamming one per booking.
+ */
+async function approveSessionBooking(
+  bookingId: number,
+  business: Business
+): Promise<{ ok: true; updated: Booking } | { ok: false; currentStatus: string | null | undefined }> {
+  // T-22-03: idempotent CAS — a second tap on an already-resolved booking
+  // finds no pending_owner_approval row and returns null, treated as a
+  // safe no-op (identical pattern to the existing plain-booking flow).
+  const updated = await updateBookingStatusIfPending(bookingId, 'confirmed');
+  if (!updated) {
+    const currentBooking = await findBookingByIdUnscoped(bookingId);
+    return { ok: false, currentStatus: currentBooking?.bookingStatus };
+  }
+
+  // Phase 26 (CONF-02/D-03): if this booking is a reschedule's new slot,
+  // cascade-cancel the OLD (superseded) booking now that the owner has
+  // approved the new one. Mirrors the existing reschedule-cascade pattern
+  // elsewhere in this file. No credit restore here — CR-01 fix:
+  // rescheduleSessionTool now passes null into bookSessionInstance for
+  // the new booking (link-only via linkRescheduledBooking, no fresh
+  // deduction), so the old booking's original credit is still the only
+  // one ever spent for this reschedule; restoring it now would refund a
+  // credit that was genuinely consumed for the attended session.
+  if (updated.rescheduledFromBookingId) {
+    await updateBookingStatus(updated.rescheduledFromBookingId, 'cancelled');
+    try {
+      const oldBooking = await findBookingByIdUnscoped(updated.rescheduledFromBookingId);
+      if (oldBooking) await deleteBookingFromCalendar(oldBooking, business);
+    } catch (err) {
+      logger.error(
+        { err, bookingId: updated.rescheduledFromBookingId },
+        "sbk approve: failed to delete superseded booking's calendar event"
+      );
+    }
+  }
+
+  // Booking just became confirmed (D-05): owner calendar sync + client link via
+  // the single helper (D-01/D-02). Phase 26 reschedule approval reuses this call.
+  const calendarOutcome = await processBookingConfirmedForCalendar({ booking: updated, business });
+  try {
+    await sendTelegramMessage(
+      updated.clientPhone,
+      `Η κράτησή σας εγκρίθηκε από τον διαχειριστή! Θα σας δούμε σύντομα.${calendarOutcome.clientCalendarMessage}`
+    );
+  } catch (err) {
+    logger.error({ err, bookingId: updated.id }, 'sbk approve: client notification failed (best-effort)');
+  }
+
+  return { ok: true, updated };
+}
+
+/**
+ * Quick task 261102-az0: rejects one pending session booking. Extracted
+ * from the single-booking sbkAction branch — see approveSessionBooking's
+ * docstring above for the shared-helper rationale.
+ */
+async function rejectSessionBooking(
+  bookingId: number,
+  business: Business
+): Promise<{ ok: true; updated: Booking } | { ok: false; currentStatus: string | null | undefined }> {
+  const updated = await updateBookingStatusIfPending(bookingId, 'rejected');
+  if (!updated) {
+    const currentBooking = await findBookingByIdUnscoped(bookingId);
+    return { ok: false, currentStatus: currentBooking?.bookingStatus };
+  }
+
+  // T-22-04: capacity release + credit restore run inside the ambient
+  // withBusinessContext transaction that already wraps this entire
+  // handleCallbackQuery call (see handleTelegramWebhookPost) — true
+  // single-transaction atomicity, no new wrapper needed here.
+  if (updated.sessionInstanceId !== null) {
+    await releaseSessionCapacity(updated.sessionInstanceId);
+    // CR-01 fix: skip credit restore when this rejected booking is a
+    // reschedule's new slot (rescheduledFromBookingId set). A reschedule's
+    // new booking is only LINKED to the original's membership ledger row
+    // (linkRescheduledBooking, sessionsDeducted: 0) — no fresh credit was
+    // ever deducted for it, since the original booking (left untouched on
+    // reject, still active) already spent its own credit. findMembershipByBooking
+    // would still resolve the linked membership here regardless of the
+    // linked row's sessionsDeducted value, so restoring unconditionally
+    // would hand the client back a credit they never actually lost.
+    // Only a genuinely fresh (non-reschedule) booking — whose own credit
+    // really was deducted at creation time — should be restored on reject.
+    if (!updated.rescheduledFromBookingId) {
+      const membershipId = await findMembershipByBooking(updated.id);
+      if (membershipId !== null) {
+        await restoreCredit(membershipId, updated.id, `booking:${updated.id}:credit`);
+      }
+    }
+  }
+
+  try {
+    await sendTelegramMessage(updated.clientPhone, 'Δυστυχώς η αίτησή σας απορρίφθηκε. Δοκιμάστε άλλη ώρα.');
+  } catch (err) {
+    logger.error({ err, bookingId: updated.id }, 'sbk reject: client notification failed (best-effort)');
+  }
+
+  return { ok: true, updated };
 }
 
 // Owner tap handler for the Αποδοχή/Απόρριψη inline-keyboard buttons
@@ -1092,93 +1217,69 @@ async function handleCallbackQuery(
       return;
     }
 
-    if (sbk.sbkAction === 'approve') {
-      // T-22-03: idempotent CAS — a second tap on an already-resolved booking
-      // finds no pending_owner_approval row and returns null, treated as a
-      // safe no-op (identical pattern to the existing plain-booking flow).
-      const updated = await updateBookingStatusIfPending(sbk.bookingId, 'confirmed');
-      if (!updated) {
-        const currentBooking = await findBookingByIdUnscoped(sbk.bookingId);
-        await sendTelegramMessage(senderTelegramId, resolveSbkCasFailureMessage(currentBooking?.bookingStatus));
-        return;
-      }
-      // Phase 26 (CONF-02/D-03): if this booking is a reschedule's new slot,
-      // cascade-cancel the OLD (superseded) booking now that the owner has
-      // approved the new one. Mirrors the existing reschedule-cascade pattern
-      // elsewhere in this file. No credit restore here — CR-01 fix:
-      // rescheduleSessionTool now passes null into bookSessionInstance for
-      // the new booking (link-only via linkRescheduledBooking, no fresh
-      // deduction), so the old booking's original credit is still the only
-      // one ever spent for this reschedule; restoring it now would refund a
-      // credit that was genuinely consumed for the attended session.
-      if (updated.rescheduledFromBookingId) {
-        await updateBookingStatus(updated.rescheduledFromBookingId, 'cancelled');
-        try {
-          const oldBooking = await findBookingByIdUnscoped(updated.rescheduledFromBookingId);
-          if (oldBooking) await deleteBookingFromCalendar(oldBooking, business);
-        } catch (err) {
-          logger.error(
-            { err, bookingId: updated.rescheduledFromBookingId },
-            "sbk approve: failed to delete superseded booking's calendar event"
-          );
-        }
-      }
+    const result =
+      sbk.sbkAction === 'approve'
+        ? await approveSessionBooking(sbk.bookingId, business)
+        : await rejectSessionBooking(sbk.bookingId, business);
 
-
-      // Booking just became confirmed (D-05): owner calendar sync + client link via
-      // the single helper (D-01/D-02). Phase 26 reschedule approval reuses this call.
-      const calendarOutcome = await processBookingConfirmedForCalendar({ booking: updated, business });
-      try {
-        await sendTelegramMessage(
-          updated.clientPhone,
-          `Η κράτησή σας εγκρίθηκε από τον διαχειριστή! Θα σας δούμε σύντομα.${calendarOutcome.clientCalendarMessage}`
-        );
-      } catch (err) {
-        logger.error({ err, bookingId: updated.id }, 'sbk approve: client notification failed (best-effort)');
-      }
-      await sendTelegramMessage(senderTelegramId, 'Κράτηση εγκρίθηκε.');
-    } else {
-      // sbk.sbkAction === 'reject'
-      const updated = await updateBookingStatusIfPending(sbk.bookingId, 'rejected');
-      if (!updated) {
-        const currentBooking = await findBookingByIdUnscoped(sbk.bookingId);
-        await sendTelegramMessage(senderTelegramId, resolveSbkCasFailureMessage(currentBooking?.bookingStatus));
-        return;
-      }
-
-      // T-22-04: capacity release + credit restore run inside the ambient
-      // withBusinessContext transaction that already wraps this entire
-      // handleCallbackQuery call (see handleTelegramWebhookPost) — true
-      // single-transaction atomicity, no new wrapper needed here.
-      if (updated.sessionInstanceId !== null) {
-        await releaseSessionCapacity(updated.sessionInstanceId);
-        // CR-01 fix: skip credit restore when this rejected booking is a
-        // reschedule's new slot (rescheduledFromBookingId set). A reschedule's
-        // new booking is only LINKED to the original's membership ledger row
-        // (linkRescheduledBooking, sessionsDeducted: 0) — no fresh credit was
-        // ever deducted for it, since the original booking (left untouched on
-        // reject, still active) already spent its own credit. findMembershipByBooking
-        // would still resolve the linked membership here regardless of the
-        // linked row's sessionsDeducted value, so restoring unconditionally
-        // would hand the client back a credit they never actually lost.
-        // Only a genuinely fresh (non-reschedule) booking — whose own credit
-        // really was deducted at creation time — should be restored on reject.
-        if (!updated.rescheduledFromBookingId) {
-          const membershipId = await findMembershipByBooking(updated.id);
-          if (membershipId !== null) {
-            await restoreCredit(membershipId, updated.id, `booking:${updated.id}:credit`);
-          }
-        }
-      }
-
-      try {
-        await sendTelegramMessage(updated.clientPhone, 'Δυστυχώς η αίτησή σας απορρίφθηκε. Δοκιμάστε άλλη ώρα.');
-      } catch (err) {
-        logger.error({ err, bookingId: updated.id }, 'sbk reject: client notification failed (best-effort)');
-      }
-      await sendTelegramMessage(senderTelegramId, 'Κράτηση απορρίφθηκε.');
+    if (!result.ok) {
+      await sendTelegramMessage(senderTelegramId, resolveSbkCasFailureMessage(result.currentStatus));
+      return;
     }
 
+    await sendTelegramMessage(
+      senderTelegramId,
+      sbk.sbkAction === 'approve' ? 'Κράτηση εγκρίθηκε.' : 'Κράτηση απορρίφθηκε.'
+    );
+
+    if (callbackQuery.message?.message_id) {
+      await editTelegramMessageReplyMarkup(senderTelegramId, callbackQuery.message.message_id, []);
+    }
+    return;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Quick task 261102-az0 (R5/R6, T-quick-01): batched rebook-group owner
+  // approval/rejection — one tap resolves every booking in the group.
+  // Discriminant: 'rbkAction' in result → RebookGroupCallbackResult
+  // ---------------------------------------------------------------------------
+  if ('rbkAction' in parsed) {
+    const rbk = parsed as RebookGroupCallbackResult;
+
+    // Owner-only guard, identical ordering to the sbkAction branch above.
+    if (!isSenderOwner(business, senderTelegramId)) {
+      logger.warn({ senderTelegramId }, 'rbk callback from non-owner, ignoring');
+      return;
+    }
+
+    // businessId-scoped lookup IS the cross-tenant guard (T-quick-01) — a
+    // crafted rebookGroupId belonging to another tenant's batch resolves to
+    // an empty array, never another business's rows.
+    const groupBookings = await findBookingsByRebookGroupId(business.id, rbk.rebookGroupId);
+    if (groupBookings.length === 0) {
+      await sendTelegramMessage(senderTelegramId, 'Η ομάδα κρατήσεων δεν βρέθηκε.');
+      return;
+    }
+
+    let successCount = 0;
+    for (const booking of groupBookings) {
+      const result =
+        rbk.rbkAction === 'approve'
+          ? await approveSessionBooking(booking.id, business)
+          : await rejectSessionBooking(booking.id, business);
+      if (result.ok) successCount += 1;
+    }
+
+    await sendTelegramMessage(
+      senderTelegramId,
+      `Κράτηση ομάδας: ${successCount} από ${groupBookings.length} ${
+        rbk.rbkAction === 'approve' ? 'εγκρίθηκαν' : 'απορρίφθηκαν'
+      }.`
+    );
+
+    // The ONE shared owner message every booking in the group was stamped
+    // with via updateBookingOwnerMessageId (client-menu.ts's
+    // handleRebookExecute) — no extra DB read needed to find it.
     if (callbackQuery.message?.message_id) {
       await editTelegramMessageReplyMarkup(senderTelegramId, callbackQuery.message.message_id, []);
     }
