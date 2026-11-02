@@ -270,6 +270,13 @@ const mockedReleaseSessionCapacity =
   sessionManager.releaseSessionCapacity as jest.MockedFunction<
     typeof sessionManager.releaseSessionCapacity
   >;
+// Quick task 261102-az0: rbk: batched rebook-group approval routing mock.
+// The module is already jest.mock'd wholesale, so this new export is
+// automatically mocked — no new jest.mock registration needed.
+const mockedFindBookingsByRebookGroupId =
+  queries.findBookingsByRebookGroupId as jest.MockedFunction<
+    typeof queries.findBookingsByRebookGroupId
+  >;
 // Phase 27 (COMP-01/COMP-02): consent gate mocks.
 const mockedGetOrCreateClientRelationship =
   consentChecker.getOrCreateClientRelationship as jest.MockedFunction<
@@ -2037,6 +2044,143 @@ describe('Suite F: sbk: session booking approval routing', () => {
 
     expect(res.status).toBe(200);
     expect(mockedUpdateBookingStatus).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// SUITE H: rbk: batched rebook-group approval routing (quick 261102-az0)
+// ---------------------------------------------------------------------------
+
+describe('Suite H: rbk: batched rebook-group approval routing', () => {
+  it('rbk:approve:5 → RebookGroupCallbackResult { rbkAction: approve, rebookGroupId: 5 }', () => {
+    const result = parseCallbackData('rbk:approve:5');
+    expect(result).toEqual({ rbkAction: 'approve', rebookGroupId: 5 });
+  });
+
+  it('rbk:reject:5 → RebookGroupCallbackResult { rbkAction: reject, rebookGroupId: 5 }', () => {
+    const result = parseCallbackData('rbk:reject:5');
+    expect(result).toEqual({ rbkAction: 'reject', rebookGroupId: 5 });
+  });
+
+  const REBOOK_BOOKING_BASE = {
+    businessId: BASE_BUSINESS.id,
+    clientPhone: CLIENT_TELEGRAM_ID,
+    serviceId: 1,
+    calendarDate: '2026-12-31',
+    calendarTime: '10:00',
+    bookingStatus: 'pending_owner_approval',
+    requestId: 'req-rbk',
+    ownerTelegramMessageId: 777,
+    rescheduledFromBookingId: null,
+    rebookGroupId: 101,
+    calendarSyncStatus: 'pending',
+    googleCalendarEventId: null,
+    calendarSyncRetryCount: 0,
+    reminder24hSentAt: null,
+    reminder1hSentAt: null,
+    createdAt: new Date(),
+    expiresAt: null,
+  };
+
+  const REBOOK_GROUP_BOOKINGS = [
+    { ...REBOOK_BOOKING_BASE, id: 101, sessionInstanceId: 201 },
+    { ...REBOOK_BOOKING_BASE, id: 102, sessionInstanceId: 202 },
+    { ...REBOOK_BOOKING_BASE, id: 103, sessionInstanceId: 203 },
+  ];
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    setupCommonMocks();
+    mockedFindBusinessByWebhookId.mockResolvedValue({ ...BASE_BUSINESS });
+    mockedFindBookingsByRebookGroupId.mockResolvedValue(REBOOK_GROUP_BOOKINGS as any);
+    mockedUpdateBookingStatusIfPending.mockImplementation(async (bookingId: number, newStatus: string) => {
+      const match = REBOOK_GROUP_BOOKINGS.find((b) => b.id === bookingId);
+      if (!match) return null;
+      return { ...match, bookingStatus: newStatus } as any;
+    });
+    mockedFindMembershipByBooking.mockResolvedValue(null);
+    mockedRestoreCredit.mockResolvedValue(undefined as any);
+    mockedReleaseSessionCapacity.mockResolvedValue(undefined as any);
+  });
+
+  it('owner taps rbk:approve on a 3-booking group, all pending → updateBookingStatusIfPending called once per booking with "confirmed"; ONE aggregate message', async () => {
+    const res = await postToWebhook(makeCallbackQueryUpdate(30, OWNER_TELEGRAM_ID, 'rbk:approve:101'));
+
+    expect(res.status).toBe(200);
+    expect(mockedFindBookingsByRebookGroupId).toHaveBeenCalledWith(BASE_BUSINESS.id, 101);
+    expect(mockedUpdateBookingStatusIfPending).toHaveBeenCalledTimes(3);
+    expect(mockedUpdateBookingStatusIfPending).toHaveBeenCalledWith(101, 'confirmed');
+    expect(mockedUpdateBookingStatusIfPending).toHaveBeenCalledWith(102, 'confirmed');
+    expect(mockedUpdateBookingStatusIfPending).toHaveBeenCalledWith(103, 'confirmed');
+    // ONE aggregate message, not 3 separate ones.
+    const ownerMessages = mockedSendTelegramMessage.mock.calls.filter(([to]) => to === OWNER_TELEGRAM_ID);
+    expect(ownerMessages).toHaveLength(1);
+    expect(ownerMessages[0][1]).toBe('Κράτηση ομάδας: 3 από 3 εγκρίθηκαν.');
+  });
+
+  it('owner taps rbk:reject on a 3-booking group → releaseSessionCapacity once per booking with a sessionInstanceId, credit restore per the existing rules, ONE aggregate message', async () => {
+    mockedFindMembershipByBooking.mockResolvedValue(33);
+
+    const res = await postToWebhook(makeCallbackQueryUpdate(31, OWNER_TELEGRAM_ID, 'rbk:reject:101'));
+
+    expect(res.status).toBe(200);
+    expect(mockedReleaseSessionCapacity).toHaveBeenCalledTimes(3);
+    expect(mockedReleaseSessionCapacity).toHaveBeenCalledWith(201);
+    expect(mockedReleaseSessionCapacity).toHaveBeenCalledWith(202);
+    expect(mockedReleaseSessionCapacity).toHaveBeenCalledWith(203);
+    expect(mockedFindMembershipByBooking).toHaveBeenCalledTimes(3);
+    expect(mockedRestoreCredit).toHaveBeenCalledTimes(3);
+    const ownerMessages = mockedSendTelegramMessage.mock.calls.filter(([to]) => to === OWNER_TELEGRAM_ID);
+    expect(ownerMessages).toHaveLength(1);
+    expect(ownerMessages[0][1]).toBe('Κράτηση ομάδας: 3 από 3 απορρίφθηκαν.');
+  });
+
+  it('partial-success: one of 3 bookings already resolved (CAS miss) reports "2 από 3", and the other 2 still process fully', async () => {
+    mockedUpdateBookingStatusIfPending.mockImplementation(async (bookingId: number, newStatus: string) => {
+      if (bookingId === 102) return null; // already resolved — CAS miss
+      const match = REBOOK_GROUP_BOOKINGS.find((b) => b.id === bookingId);
+      if (!match) return null;
+      return { ...match, bookingStatus: newStatus } as any;
+    });
+    mockedFindBookingByIdUnscoped.mockResolvedValue({
+      ...REBOOK_BOOKING_BASE,
+      id: 102,
+      bookingStatus: 'confirmed',
+    } as any);
+
+    const res = await postToWebhook(makeCallbackQueryUpdate(32, OWNER_TELEGRAM_ID, 'rbk:approve:101'));
+
+    expect(res.status).toBe(200);
+    expect(mockedUpdateBookingStatusIfPending).toHaveBeenCalledWith(101, 'confirmed');
+    expect(mockedUpdateBookingStatusIfPending).toHaveBeenCalledWith(102, 'confirmed');
+    expect(mockedUpdateBookingStatusIfPending).toHaveBeenCalledWith(103, 'confirmed');
+    const ownerMessages = mockedSendTelegramMessage.mock.calls.filter(([to]) => to === OWNER_TELEGRAM_ID);
+    expect(ownerMessages).toHaveLength(1);
+    expect(ownerMessages[0][1]).toBe('Κράτηση ομάδας: 2 από 3 εγκρίθηκαν.');
+  });
+
+  it('non-owner tap on rbk:approve/reject never calls findBookingsByRebookGroupId', async () => {
+    const resApprove = await postToWebhook(
+      makeCallbackQueryUpdate(33, 'not-the-owner-999', 'rbk:approve:101')
+    );
+    expect(resApprove.status).toBe(200);
+    expect(mockedFindBookingsByRebookGroupId).not.toHaveBeenCalled();
+
+    const resReject = await postToWebhook(
+      makeCallbackQueryUpdate(34, 'not-the-owner-999', 'rbk:reject:101')
+    );
+    expect(resReject.status).toBe(200);
+    expect(mockedFindBookingsByRebookGroupId).not.toHaveBeenCalled();
+  });
+
+  it('findBookingsByRebookGroupId returning [] sends the "group not found" message and calls no mutation function', async () => {
+    mockedFindBookingsByRebookGroupId.mockResolvedValue([]);
+
+    const res = await postToWebhook(makeCallbackQueryUpdate(35, OWNER_TELEGRAM_ID, 'rbk:approve:999'));
+
+    expect(res.status).toBe(200);
+    expect(mockedSendTelegramMessage).toHaveBeenCalledWith(OWNER_TELEGRAM_ID, 'Η ομάδα κρατήσεων δεν βρέθηκε.');
+    expect(mockedUpdateBookingStatusIfPending).not.toHaveBeenCalled();
   });
 });
 
