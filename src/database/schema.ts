@@ -186,6 +186,14 @@ export const bookings = pgTable(
     // type-annotated forward reference in Drizzle; skipped since this field
     // is not integrity-critical.
     rescheduledFromBookingId: integer('rescheduled_from_booking_id'),
+    // Quick task 261102-az0 (R5): audit-trail only, no FK — same rationale as
+    // rescheduledFromBookingId above (a self-referencing FK needs an
+    // AnyPgColumn type-annotated forward reference in Drizzle; skipped since
+    // this field is not integrity-critical). Every booking created by one
+    // "rebook last month's recurring slots" request carries the SAME value
+    // (the batch's own anchor booking id), so one Telegram callback can
+    // resolve every booking in the batch via a lookup (findBookingsByRebookGroupId).
+    rebookGroupId: integer('rebook_group_id'),
     // Phase 10 (CLSS-01): nullable FK to session_instances; null for
     // open_slots mode bookings (v1.2 and earlier); set for fixed_sessions
     // mode bookings (v1.3+). No .references() here — sessionInstances is

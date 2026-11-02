@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'async_hooks';
-import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import { db, appPool, runInTransaction, withConnectionRetry } from './db';
 import { logger } from '../utils/logger';
 import {
@@ -335,6 +335,8 @@ export interface Booking {
   requestId: string;
   ownerTelegramMessageId: number | null;
   rescheduledFromBookingId: number | null;
+  /** Quick task 261102-az0 (R5): batched-rebook-approval grouping key; null outside the rebook flow. */
+  rebookGroupId: number | null;
   calendarSyncStatus: string;
   googleCalendarEventId: string | null;
   calendarSyncRetryCount: number;
@@ -851,6 +853,74 @@ export async function listClientBookings(
       )
     )
     .orderBy(bookings.calendarDate, bookings.calendarTime);
+}
+
+/**
+ * Quick task 261102-az0 (R1/R3): returns (calendarDate, calendarTime,
+ * serviceId) for a client's confirmed bookings within an inclusive date
+ * range. Feeds deriveWeeklyPattern (src/session/rebook-recurring.ts), which
+ * derives last month's weekly recurring pattern from these rows. Scoped by
+ * businessId + clientPhone like every other client-facing read in this file.
+ */
+export async function listConfirmedBookingsForClientInRange(
+  businessId: number,
+  clientPhone: string,
+  startDate: string,
+  endDate: string
+): Promise<Array<Pick<Booking, 'calendarDate' | 'calendarTime' | 'serviceId'>>> {
+  return getConn()
+    .select({
+      calendarDate: bookings.calendarDate,
+      calendarTime: bookings.calendarTime,
+      serviceId: bookings.serviceId,
+    })
+    .from(bookings)
+    .where(
+      and(
+        eq(bookings.businessId, businessId),
+        eq(bookings.clientPhone, clientPhone),
+        eq(bookings.bookingStatus, 'confirmed'),
+        gte(bookings.calendarDate, startDate),
+        lte(bookings.calendarDate, endDate)
+      )
+    );
+}
+
+/**
+ * Quick task 261102-az0 (R5/R6, T-quick-01): returns every booking tagged
+ * with the given rebookGroupId. businessId-scoped — this IS the cross-tenant
+ * guard for the owner-approval group lookup (mirrors the T-22-02 pattern
+ * already used for sbk: single-booking lookups); a crafted rebookGroupId
+ * belonging to another tenant's batch resolves to an empty array, never
+ * another business's rows.
+ */
+export async function findBookingsByRebookGroupId(
+  businessId: number,
+  rebookGroupId: number
+): Promise<Booking[]> {
+  return getConn()
+    .select()
+    .from(bookings)
+    .where(and(eq(bookings.businessId, businessId), eq(bookings.rebookGroupId, rebookGroupId)));
+}
+
+/**
+ * Quick task 261102-az0 (R5): tags every booking in `bookingIds` with
+ * `rebookGroupId` in a single UPDATE, scoped by businessId. No-ops when
+ * bookingIds is empty. Called unconditionally for every rebook batch
+ * (including a 1-item batch) so the owner-approval lookup always goes
+ * through the group path.
+ */
+export async function setRebookGroupIdForBookings(
+  businessId: number,
+  bookingIds: number[],
+  rebookGroupId: number
+): Promise<void> {
+  if (bookingIds.length === 0) return;
+  await getConn()
+    .update(bookings)
+    .set({ rebookGroupId })
+    .where(and(eq(bookings.businessId, businessId), inArray(bookings.id, bookingIds)));
 }
 
 export const CALENDAR_SYNC_BATCH_LIMIT = 50;
