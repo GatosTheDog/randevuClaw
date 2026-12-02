@@ -110,10 +110,30 @@ export function isTransientConnectionError(err: unknown): boolean {
   return false;
 }
 
+// Debug (neon-cold-start-connection-failures recurrence, quick task
+// 261202-rvs, 2026-12-02): the same incident from 260831-e0z recurred —
+// fly logs showed "Connection terminated unexpectedly" again hitting
+// findBusinessByWebhookId and the live client-booking path
+// (handleCallbackQuery), with `git diff` confirming zero recent changes to
+// db.ts/keepalive.ts. This is not a regression; it's the same known Neon
+// free-tier compute auto-suspend cold start recurring. The original budget
+// (maxRetries=2, [300, 800]ms, ~1.1s total) was sometimes insufficient to
+// outlast Neon's resume window (commonly a few seconds, occasionally up to
+// ~5-10s), so retries exhausted and the transient error propagated to the
+// client instead of being absorbed.
+//
+// New budget: maxRetries=4, [300, 800, 1500, 3000]ms (~5.6s of added delay
+// across 5 total attempts). This stays bounded: each attempt's own
+// pool.connect()/query is still capped by connectionTimeoutMillis (5000ms,
+// declared above) and by DB_QUERY_TIMEOUT_MS/DB_STATEMENT_TIMEOUT_MS, and in
+// practice a transient "Connection terminated" failure is a fast socket
+// reset rather than a full timeout wait — so the realistic worst case stays
+// well under a caller's own timeout expectations (e.g. Telegram's webhook
+// response window). This is added delay, not a multi-minute hang.
 export async function withConnectionRetry<T>(
   fn: () => Promise<T>,
-  maxRetries = 2,
-  retryDelaysMs: number[] = [300, 800]
+  maxRetries = 4,
+  retryDelaysMs: number[] = [300, 800, 1500, 3000]
 ): Promise<T> {
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     try {
