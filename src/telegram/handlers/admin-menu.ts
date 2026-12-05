@@ -23,6 +23,7 @@ import {
   findBookingById,
   listClientBookings,
   updateBookingStatusIfActive,
+  updateClientRelationshipName,
 } from '../../database/queries';
 import { businesses } from '../../database/schema';
 import { formatAgendaMessage } from '../../scheduler/agenda';
@@ -64,6 +65,15 @@ import { GOOGLE_CONNECT_CALLBACK_DATA, GOOGLE_CONNECT_BUTTON_LABEL } from '../..
 import { handleGoogleCalendarConnect } from './google-calendar-connect';
 import { deleteBookingFromCalendar } from '../../calendar/sync';
 import { processBookingConfirmedForCalendar } from '../../calendar/confirmation';
+import { sanitizeCalendarText } from '../../calendar/event-content';
+import { stagePendingRename } from './pending-reply';
+
+// Quick task 261205-i3x: deliberately the SAME cap sanitizeCalendarText
+// already uses to truncate names for Google Calendar event titles
+// (formatClientLabel in calendar/event-content.ts) — picking any other
+// number would let a renamed client's stored name silently diverge from
+// what their calendar event title can display.
+const CLIENT_RENAME_MAX_LENGTH = 60;
 
 // Exported so telegram.ts can use it in the parseCallbackData return union.
 // Discriminant field: menuAction — unique across all existing result types
@@ -673,9 +683,11 @@ export async function showClientBalance(
   const deleteFullData = `menu:clients:del_full_confirm:${relId}`;
   const unlinkData = `menu:clients:del_unlink_confirm:${relId}`;
   const bookingsData = 'menu:clients:bookings:' + relId;
+  const renameData = 'menu:clients:rename:' + relId;
   assertCallbackDataSize(deleteFullData);
   assertCallbackDataSize(unlinkData);
   assertCallbackDataSize(bookingsData);
+  assertCallbackDataSize(renameData);
 
   let keyboard: InlineKeyboard;
 
@@ -684,6 +696,7 @@ export async function showClientBalance(
     assertCallbackDataSize(nudgeData);
     keyboard = [
       [{ text: 'Κρατήσεις', callback_data: bookingsData }],
+      [{ text: 'Μετονομασία', callback_data: renameData }],
       [{ text: 'Αποστολή υπενθύμισης', callback_data: nudgeData }],
       [{ text: 'Πλήρης διαγραφή', callback_data: deleteFullData }],
       [{ text: 'Αφαίρεση από λίστα', callback_data: unlinkData }],
@@ -692,6 +705,7 @@ export async function showClientBalance(
   } else {
     keyboard = [
       [{ text: 'Κρατήσεις', callback_data: bookingsData }],
+      [{ text: 'Μετονομασία', callback_data: renameData }],
       [{ text: 'Πλήρης διαγραφή', callback_data: deleteFullData }],
       [{ text: 'Αφαίρεση από λίστα', callback_data: unlinkData }],
       [backButton],
@@ -1145,6 +1159,67 @@ export async function handleRenewalNudge(
   await sendTelegramMessageWithKeyboard(chatId, 'Τι άλλο θέλεις να κάνεις;', [
     [{ text: BACK_MENU_LABELS.ADMIN, callback_data: 'menu:root' }],
   ]);
+}
+
+// ---------------------------------------------------------------------------
+// Quick task 261205-i3x (Feature A): admin "Μετονομασία" (rename) action.
+// Reuses the escl:reply pending-reply staging pattern generalized to a
+// second staged-action kind (pending-reply.ts). T-i3x-01: relId is re-loaded
+// from the DB and businessId re-checked both at prompt-time AND at
+// submit-time — never trusts the relId captured at staging time alone.
+// ---------------------------------------------------------------------------
+
+export async function handleRenameClientPrompt(
+  chatId: string,
+  business: Business,
+  relId: number
+): Promise<void> {
+  const rel = await findClientBusinessRelationshipById(relId);
+
+  // T-17-14/T-17-16 cross-tenant guard, same pattern as showClientBalance.
+  if (rel?.businessId !== business.id) {
+    await sendTelegramMessage(chatId, 'Ο πελάτης δεν βρέθηκε.');
+    return;
+  }
+
+  stagePendingRename(business.id, chatId, relId);
+  await sendTelegramMessage(chatId, `Γράψε το νέο όνομα για τον πελάτη ${rel.clientName ?? rel.senderPhone}:`);
+}
+
+export async function handleRenameClientSubmit(
+  chatId: string,
+  business: Business,
+  relId: number,
+  rawName: string
+): Promise<void> {
+  const backKeyboard: InlineKeyboard = [[{ text: BACK_MENU_LABELS.ADMIN, callback_data: 'menu:root' }]];
+
+  // T-i3x-02: strips control characters/newlines (which would break Telegram
+  // message rendering) and caps length at 60. No colon/callback-data
+  // character stripping is needed here — this value is only ever
+  // interpolated into Telegram message TEXT, never built into a
+  // callback_data string.
+  const sanitized = sanitizeCalendarText(rawName, CLIENT_RENAME_MAX_LENGTH);
+
+  if (!sanitized) {
+    await sendTelegramMessageWithKeyboard(
+      chatId,
+      'Το όνομα δεν μπορεί να είναι κενό. Πάτησε ξανά «Μετονομασία» για να δοκιμάσεις ξανά.',
+      backKeyboard
+    );
+    return;
+  }
+
+  // Re-load (never trust the relId captured at staging time alone) and
+  // re-check ownership — defense-in-depth, T-i3x-01.
+  const rel = await findClientBusinessRelationshipById(relId);
+  if (rel?.businessId !== business.id) {
+    await sendTelegramMessageWithKeyboard(chatId, 'Ο πελάτης δεν βρέθηκε.', backKeyboard);
+    return;
+  }
+
+  await updateClientRelationshipName(business.id, relId, sanitized, true);
+  await sendTelegramMessageWithKeyboard(chatId, `Το όνομα ενημερώθηκε σε: ${sanitized}`, backKeyboard);
 }
 
 // ---------------------------------------------------------------------------
@@ -1736,6 +1811,15 @@ export async function handleMenuCallback(
         return;
       }
       await showClientBookingsList(chatId, business, result.id);
+      break;
+    }
+
+    case menuAction === 'clients:rename': {
+      if (result.id === undefined) {
+        await sendTelegramMessage(chatId, 'Σφάλμα: λείπει το αναγνωριστικό πελάτη.');
+        return;
+      }
+      await handleRenameClientPrompt(chatId, business, result.id);
       break;
     }
 

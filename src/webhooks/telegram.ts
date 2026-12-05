@@ -46,6 +46,7 @@ import {
   showTodaysAgenda,
   handleInviteGeneration,
   showNotifyMenu,
+  handleRenameClientSubmit,
 } from '../telegram/handlers/admin-menu';
 import { handleCalendarCommand } from '../telegram/handlers/calendar-connect';
 import {
@@ -57,7 +58,7 @@ import {
   showCancelBookingList,
   showClientBalance,
 } from '../telegram/handlers/client-menu';
-import { stagePendingReply, consumePendingReply, clearPendingReply, hasPendingReply } from '../telegram/handlers/pending-reply';
+import { stagePendingReply, consumePendingReply, clearPendingReply, hasPendingReply, consumePendingRename, hasPendingRename } from '../telegram/handlers/pending-reply';
 import { findMembershipByBooking, restoreCredit } from '../billing/queries';
 import { isoDateInAthens } from '../utils/timezone';
 import { approveSlotlessRequest, rejectSlotlessRequest } from '../session/slotless-requests';
@@ -417,7 +418,10 @@ async function handleFoundBusiness(
       // so a media-only message while a reply is pending leaves the pending
       // reply intact and tells the owner only text replies are relayed
       // (D-05), instead of falling through to consume+fail or to aiOwnerAgent.
-      if (messageText.trim() === '' && hasPendingReply(business.id, senderTelegramId)) {
+      if (
+        messageText.trim() === '' &&
+        (hasPendingReply(business.id, senderTelegramId) || hasPendingRename(business.id, senderTelegramId))
+      ) {
         await sendTelegramMessage(
           senderTelegramId,
           'Μόνο κείμενο προωθείται στον πελάτη. Γράψε την απάντησή σου σε μήνυμα κειμένου.'
@@ -426,6 +430,21 @@ async function handleFoundBusiness(
         logger.info(
           { updateId, businessId: business.id, elapsedMs: Date.now() - startedAt },
           'handleFoundBusiness: exit (reply-relay branch, non-text message)'
+        );
+        return;
+      }
+
+      // Quick task 261205-i3x: a pending admin "Μετονομασία" (rename) is
+      // consumed BEFORE the pending reply / aiOwnerAgent call, mirroring the
+      // escl:reply pattern immediately below — a staged rename must never be
+      // silently swallowed by the AI agent instead of applied.
+      const pendingRename = consumePendingRename(business.id, senderTelegramId);
+      if (pendingRename) {
+        await handleRenameClientSubmit(senderTelegramId, business, pendingRename.relId, messageText);
+        await withBusinessContext(business.id, () => markTelegramUpdateProcessed(updateId, business.id));
+        logger.info(
+          { updateId, businessId: business.id, elapsedMs: Date.now() - startedAt },
+          'handleFoundBusiness: exit (rename-submit branch)'
         );
         return;
       }
