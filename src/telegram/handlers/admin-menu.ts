@@ -870,6 +870,235 @@ export async function handleAdminBookingCancelExecute(
   );
 }
 
+// ---------------------------------------------------------------------------
+// Quick task 261205-fei (Feature B): admin reschedule — date-first target
+// picker + immediate-apply execute. LOCKED DECISION: applies immediately, no
+// owner-approval loop (R4/R6).
+// ---------------------------------------------------------------------------
+
+/**
+ * Step 1: date-first picker (consistent with the client's own
+ * showBookDateList/showBookSessionList UX) of other available class
+ * instances for a fixed_sessions booking. Open-slot bookings (no
+ * sessionInstanceId) get a graceful explanatory message instead of an empty/
+ * broken picker (R4).
+ */
+export async function showAdminRescheduleDateList(
+  chatId: string,
+  business: Business,
+  bookingId: number
+): Promise<void> {
+  const backButton = { text: BACK_MENU_LABELS.ADMIN, callback_data: 'menu:root' };
+
+  const booking = await findBookingById(business.id, bookingId);
+  if (!booking) {
+    await sendTelegramMessageWithKeyboard(chatId, 'Η κράτηση δεν βρέθηκε.', [[backButton]]);
+    return;
+  }
+
+  if (booking.bookingStatus !== 'pending_owner_approval' && booking.bookingStatus !== 'confirmed') {
+    await sendTelegramMessageWithKeyboard(chatId, 'Αυτή η κράτηση δεν μπορεί να μετακινηθεί.', [[backButton]]);
+    return;
+  }
+
+  if (booking.sessionInstanceId === null) {
+    await sendTelegramMessageWithKeyboard(
+      chatId,
+      'Η αλλαγή κράτησης μέσω μενού διατίθεται μόνο για κρατήσεις μαθημάτων. Για ραντεβού χωρίς πρόγραμμα, κάνε ακύρωση και νέα κράτηση μέσω chat.',
+      [[backButton]]
+    );
+    return;
+  }
+
+  const sessions = await listSessions(business.id, 30, true);
+  const available = sessions.filter((s) => s.instanceId !== booking.sessionInstanceId && s.bookedCount < s.capacity);
+
+  if (available.length === 0) {
+    await sendTelegramMessageWithKeyboard(chatId, 'Δεν υπάρχουν διαθέσιμα μαθήματα για μετακίνηση.', [[backButton]]);
+    return;
+  }
+
+  const dates = [...new Set(available.map((s) => s.sessionDate))];
+  const rows = buildWeekGridRows(dates, 'menu:clients:bk_resch_pick:' + bookingId, 'menu:clients:bk_resch_noop');
+  rows.push([backButton]);
+
+  await sendTelegramMessageWithKeyboard(chatId, 'Επίλεξε νέα ημερομηνία:', rows);
+}
+
+/**
+ * Step 2: up to 10 available sessions for the chosen date, excluding the
+ * booking's own current instance and any full class.
+ */
+export async function showAdminRescheduleSessionList(
+  chatId: string,
+  business: Business,
+  bookingId: number,
+  dateId: number
+): Promise<void> {
+  const backButton = { text: BACK_MENU_LABELS.ADMIN, callback_data: 'menu:clients:bk_resch_date:' + bookingId };
+  assertCallbackDataSize(backButton.callback_data);
+
+  const booking = await findBookingById(business.id, bookingId);
+  if (!booking || booking.sessionInstanceId === null) {
+    await sendTelegramMessageWithKeyboard(chatId, 'Η κράτηση δεν βρέθηκε.', [[backButton]]);
+    return;
+  }
+
+  const date = callbackIdToDate(dateId);
+  const sessions = await listSessions(business.id, 30, true);
+  const available = sessions
+    .filter((s) => s.sessionDate === date && s.instanceId !== booking.sessionInstanceId && s.bookedCount < s.capacity)
+    .slice(0, 10);
+
+  if (available.length === 0) {
+    await sendTelegramMessageWithKeyboard(
+      chatId,
+      'Δεν υπάρχουν πλέον διαθέσιμα μαθήματα για αυτή την ημερομηνία.',
+      [[backButton]]
+    );
+    return;
+  }
+
+  const serviceIds = [...new Set(available.map((s) => s.serviceId))];
+  const serviceNamesById = new Map<number, string>();
+  for (const serviceId of serviceIds) {
+    const service = await findServiceById(business.id, serviceId);
+    serviceNamesById.set(serviceId, service?.name ?? '(άγνωστη υπηρεσία)');
+  }
+
+  const keyboard: InlineKeyboard = available.map((s) => {
+    const cbData = 'menu:clients:bk_resch_exec:' + bookingId + ':' + s.instanceId;
+    assertCallbackDataSize(cbData);
+    return [{ text: `${serviceNamesById.get(s.serviceId)} - ${s.sessionTime}`, callback_data: cbData }];
+  });
+  keyboard.push([backButton]);
+
+  await sendTelegramMessageWithKeyboard(chatId, 'Επίλεξε νέο μάθημα:', keyboard);
+}
+
+/**
+ * Executes an immediate admin-initiated reschedule (R4, locked decision — no
+ * owner-approval loop). Reuses the exact credit-neutral "link, don't
+ * re-deduct" pattern already proven by rescheduleSessionTool (CR-01), and the
+ * same compare-and-swap supersede-guard Task 2 added for cancel (T-fei-02).
+ */
+export async function handleAdminRescheduleExecute(
+  chatId: string,
+  business: Business,
+  bookingId: number,
+  newInstanceId: number
+): Promise<void> {
+  const backKeyboard: InlineKeyboard = [[{ text: BACK_MENU_LABELS.ADMIN, callback_data: 'menu:root' }]];
+
+  const original = await findBookingById(business.id, bookingId);
+  if (!original) {
+    await sendTelegramMessageWithKeyboard(chatId, 'Η κράτηση δεν βρέθηκε.', backKeyboard);
+    return;
+  }
+
+  if (original.bookingStatus !== 'pending_owner_approval' && original.bookingStatus !== 'confirmed') {
+    await sendTelegramMessageWithKeyboard(chatId, 'Αυτή η κράτηση δεν μπορεί να μετακινηθεί.', backKeyboard);
+    return;
+  }
+
+  // Defensive — the date-list step already filters this out, but this
+  // handler must not trust that the tap necessarily came from there.
+  if (original.sessionInstanceId === null) {
+    await sendTelegramMessageWithKeyboard(
+      chatId,
+      'Η αλλαγή κράτησης μέσω μενού διατίθεται μόνο για κρατήσεις μαθημάτων.',
+      backKeyboard
+    );
+    return;
+  }
+
+  const newSession = await findSessionInstanceById(business.id, newInstanceId);
+  if (!newSession || newSession.instanceId === original.sessionInstanceId) {
+    await sendTelegramMessageWithKeyboard(chatId, 'Το νέο μάθημα δεν βρέθηκε ή δεν είναι διαθέσιμο.', backKeyboard);
+    return;
+  }
+
+  // Deterministic (not time-based) idempotency key so a redelivered/duplicate
+  // Telegram callback_query idempotently replays via bookSessionInstance's
+  // own onConflictDoNothing+replay-lookup instead of creating a second booking.
+  const idempotencyKey = 'admin:reschedule:' + original.id + ':' + newInstanceId;
+  // The `null` 6th argument and `original.id` 8th argument are what make this
+  // credit-neutral and link the new booking back to the old one, mirroring
+  // rescheduleSessionTool's exact CR-01 pattern — never pass the client's
+  // real active membership here, that would deduct a SECOND credit for the
+  // same already-paid-for session.
+  const result = await bookSessionInstance(
+    business.id,
+    newInstanceId,
+    original.clientPhone,
+    newSession.serviceId,
+    idempotencyKey,
+    null,
+    'confirmed',
+    original.id
+  );
+
+  if (result.status !== 'success') {
+    const msg =
+      (result.status === 'full' ? 'Το μάθημα είναι πλήρες.' : 'Το μάθημα δεν είναι διαθέσιμο.') +
+      ' Η αρχική κράτηση παραμένει ως έχει.';
+    await sendTelegramMessageWithKeyboard(chatId, msg, backKeyboard);
+    return;
+  }
+
+  // Link, never deduct — the credit was already spent when `original` was
+  // first created.
+  const membershipId = await findMembershipByBooking(original.id);
+  if (membershipId !== null && result.bookingId) {
+    await linkRescheduledBooking(membershipId, result.bookingId);
+  }
+
+  // Supersede the old booking via the SAME compare-and-swap helper used for
+  // cancel. Do NOT call restoreCredit here — the credit was transferred via
+  // linkRescheduledBooking above, not refunded (restoring it now would hand
+  // the client a free session).
+  const supersede = await updateBookingStatusIfActive(business.id, original.id, 'cancelled');
+  if (supersede && supersede.sessionInstanceId !== null) {
+    await releaseSessionCapacity(supersede.sessionInstanceId);
+  }
+
+  try {
+    await deleteBookingFromCalendar(original, business);
+  } catch (err) {
+    logger.error({ err, bookingId: original.id }, 'Admin reschedule: old calendar delete failed (best-effort)');
+  }
+
+  if (result.bookingId) {
+    try {
+      const newBookingRow = await findBookingById(business.id, result.bookingId);
+      if (newBookingRow) {
+        await processBookingConfirmedForCalendar({ booking: newBookingRow, business, isReschedule: true });
+      }
+    } catch (err) {
+      logger.error({ err, bookingId: result.bookingId }, 'Admin reschedule: new calendar sync failed (best-effort)');
+    }
+  }
+
+  try {
+    if (business.botToken) {
+      await botTokenStore.run(business.botToken, async () => {
+        await sendTelegramMessage(
+          original.clientPhone,
+          'Η κράτησή σας μετακινήθηκε από τον διαχειριστή σε: ' + newSession.sessionDate + ' ' + newSession.sessionTime + '.'
+        );
+      });
+    }
+  } catch (err) {
+    logger.error({ err, bookingId: original.id }, 'Admin reschedule: client notification failed (best-effort)');
+  }
+
+  await sendTelegramMessageWithKeyboard(
+    chatId,
+    'Η κράτηση μετακινήθηκε σε ' + newSession.sessionDate + ' ' + newSession.sessionTime + ' και ο πελάτης ειδοποιήθηκε.',
+    backKeyboard
+  );
+}
+
 /**
  * Sends a renewal reminder to the client via the business bot (AMENU-04).
  * T-17-15/T-17-17: senderPhone resolved from DB row (not from callback_data);
@@ -1594,6 +1823,39 @@ export async function handleMenuCallback(
       await sendTelegramMessageWithKeyboard(chatId, 'Τι άλλο θέλεις να κάνεις;', [
         [{ text: BACK_MENU_LABELS.ADMIN, callback_data: 'menu:root' }],
       ]);
+      break;
+    }
+
+    case menuAction === 'clients:bk_resch_date': {
+      if (result.id === undefined) {
+        await sendTelegramMessage(chatId, 'Σφάλμα: λείπει το αναγνωριστικό κράτησης.');
+        return;
+      }
+      await showAdminRescheduleDateList(chatId, business, result.id);
+      break;
+    }
+
+    case menuAction === 'clients:bk_resch_noop':
+      // Inert calendar cell — mirrors client-menu.ts's own 'book:none' case.
+      break;
+
+    case menuAction.startsWith('clients:bk_resch_pick:'): {
+      const match = menuAction.match(/^clients:bk_resch_pick:(\d+)$/);
+      if (!match || result.id === undefined) {
+        await sendTelegramMessage(chatId, 'Σφάλμα: λείπει το αναγνωριστικό κράτησης.');
+        return;
+      }
+      await showAdminRescheduleSessionList(chatId, business, Number(match[1]), result.id);
+      break;
+    }
+
+    case menuAction.startsWith('clients:bk_resch_exec:'): {
+      const match = menuAction.match(/^clients:bk_resch_exec:(\d+)$/);
+      if (!match || result.id === undefined) {
+        await sendTelegramMessage(chatId, 'Σφάλμα: λείπει το αναγνωριστικό κράτησης.');
+        return;
+      }
+      await handleAdminRescheduleExecute(chatId, business, Number(match[1]), result.id);
       break;
     }
 
