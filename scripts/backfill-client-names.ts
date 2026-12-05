@@ -33,11 +33,12 @@ export interface BackfillResult {
   updated: number;
   unchanged: number;
   failed: number;
+  skippedManual: number;
   changes: BackfillChange[];
 }
 
 export async function runBackfill(apply: boolean, delayMs: number = DEFAULT_DELAY_MS): Promise<BackfillResult> {
-  const result: BackfillResult = { updated: 0, unchanged: 0, failed: 0, changes: [] };
+  const result: BackfillResult = { updated: 0, unchanged: 0, failed: 0, skippedManual: 0, changes: [] };
 
   const businessIds = await listAllBusinessIds();
 
@@ -50,6 +51,14 @@ export async function runBackfill(apply: boolean, delayMs: number = DEFAULT_DELA
     await botTokenStore.run(business.botToken, async () => {
       for (const client of clients) {
         try {
+          // Quick task 261205-i3x (Feature A): a client the admin has
+          // manually renamed must survive future backfill runs — skip
+          // entirely before any Telegram/DB call.
+          if (client.nameManuallySet) {
+            result.skippedManual++;
+            continue;
+          }
+
           // senderPhone stores the Telegram numeric user id, not a phone number.
           const chat = await getChat(client.senderPhone);
           const from: TelegramFrom = {
@@ -106,7 +115,7 @@ function printReport(apply: boolean, result: BackfillResult): void {
     );
   }
   console.log(
-    `Summary: ${result.updated} ${apply ? 'updated' : 'would update'}, ${result.unchanged} unchanged, ${result.failed} failed.`
+    `Summary: ${result.updated} ${apply ? 'updated' : 'would update'}, ${result.unchanged} unchanged, ${result.failed} failed, ${result.skippedManual} skipped (manually named).`
   );
 }
 

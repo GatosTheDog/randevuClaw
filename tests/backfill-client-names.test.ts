@@ -60,7 +60,7 @@ describe('backfill-client-names', () => {
 
   test('combines first_name + last_name into one changed entry via buildClientDisplayName', async () => {
     require('../src/billing/queries').getAllClientsForBusiness.mockResolvedValue([
-      { clientBusinessRelationshipId: 10, clientName: 'Maria', senderPhone: '555' },
+      { clientBusinessRelationshipId: 10, clientName: 'Maria', senderPhone: '555', nameManuallySet: false },
     ]);
     require('../src/telegram/client').getChat.mockResolvedValue({
       id: 555,
@@ -86,7 +86,7 @@ describe('backfill-client-names', () => {
 
   test('falls back to first_name alone when Telegram returns no last_name, and records the change', async () => {
     require('../src/billing/queries').getAllClientsForBusiness.mockResolvedValue([
-      { clientBusinessRelationshipId: 11, clientName: 'OldName', senderPhone: '556' },
+      { clientBusinessRelationshipId: 11, clientName: 'OldName', senderPhone: '556', nameManuallySet: false },
     ]);
     require('../src/telegram/client').getChat.mockResolvedValue({
       id: 556,
@@ -101,7 +101,7 @@ describe('backfill-client-names', () => {
 
   test('no usable Telegram fields does NOT overwrite the stored name — counted unchanged, update never called', async () => {
     require('../src/billing/queries').getAllClientsForBusiness.mockResolvedValue([
-      { clientBusinessRelationshipId: 12, clientName: 'Existing Name', senderPhone: '557' },
+      { clientBusinessRelationshipId: 12, clientName: 'Existing Name', senderPhone: '557', nameManuallySet: false },
     ]);
     require('../src/telegram/client').getChat.mockResolvedValue({ id: 557 });
 
@@ -114,8 +114,8 @@ describe('backfill-client-names', () => {
 
   test('a getChat failure for one client is caught and tallied, next client in same business still processed', async () => {
     require('../src/billing/queries').getAllClientsForBusiness.mockResolvedValue([
-      { clientBusinessRelationshipId: 13, clientName: 'Blocked', senderPhone: '558' },
-      { clientBusinessRelationshipId: 14, clientName: 'Giorgos', senderPhone: '559' },
+      { clientBusinessRelationshipId: 13, clientName: 'Blocked', senderPhone: '558', nameManuallySet: false },
+      { clientBusinessRelationshipId: 14, clientName: 'Giorgos', senderPhone: '559', nameManuallySet: false },
     ]);
     require('../src/telegram/client').getChat
       .mockRejectedValueOnce(new Error('Forbidden: bot was blocked by the user'))
@@ -131,7 +131,7 @@ describe('backfill-client-names', () => {
 
   test('dry-run (apply=false) never calls updateClientRelationshipName even when a change is detected', async () => {
     require('../src/billing/queries').getAllClientsForBusiness.mockResolvedValue([
-      { clientBusinessRelationshipId: 15, clientName: 'Old', senderPhone: '560' },
+      { clientBusinessRelationshipId: 15, clientName: 'Old', senderPhone: '560', nameManuallySet: false },
     ]);
     require('../src/telegram/client').getChat.mockResolvedValue({
       id: 560,
@@ -146,7 +146,7 @@ describe('backfill-client-names', () => {
 
   test('--apply (apply=true) calls updateClientRelationshipName with the exact computed name', async () => {
     require('../src/billing/queries').getAllClientsForBusiness.mockResolvedValue([
-      { clientBusinessRelationshipId: 16, clientName: 'Old', senderPhone: '561' },
+      { clientBusinessRelationshipId: 16, clientName: 'Old', senderPhone: '561', nameManuallySet: false },
     ]);
     require('../src/telegram/client').getChat.mockResolvedValue({
       id: 561,
@@ -159,7 +159,8 @@ describe('backfill-client-names', () => {
     expect(require('../src/database/queries').updateClientRelationshipName).toHaveBeenCalledWith(
       1,
       16,
-      'New Name'
+      'New Name',
+      false
     );
   });
 
@@ -172,5 +173,19 @@ describe('backfill-client-names', () => {
     expect(result.updated).toBe(0);
     expect(result.unchanged).toBe(0);
     expect(result.failed).toBe(0);
+  });
+
+  test('quick 261205-i3x: a manually-renamed client is skipped entirely — getChat and updateClientRelationshipName never called, tallied as skippedManual', async () => {
+    require('../src/billing/queries').getAllClientsForBusiness.mockResolvedValue([
+      { clientBusinessRelationshipId: 20, clientName: 'Owner Renamed', senderPhone: '570', nameManuallySet: true },
+    ]);
+
+    const result = await runBackfill(true, 0);
+
+    expect(require('../src/telegram/client').getChat).not.toHaveBeenCalled();
+    expect(require('../src/database/queries').updateClientRelationshipName).not.toHaveBeenCalled();
+    expect(result.skippedManual).toBe(1);
+    expect(result.unchanged).toBe(0);
+    expect(result.updated).toBe(0);
   });
 });
