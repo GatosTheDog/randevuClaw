@@ -2,6 +2,7 @@ import express from 'express';
 import { logger } from './utils/logger';
 import telegramWebhookRouter from './webhooks/telegram';
 import { getGoogleOAuthCallbackPath, handleGoogleOAuthCallback } from './google/callback';
+import { publicPagesRouter } from './routes/public-pages';
 import { startExpiryPoller } from './conversation/expiry-poller';
 import { startCalendarSyncPoller } from './calendar/poller';
 import { startAgendaPoller } from './scheduler/agenda';
@@ -19,6 +20,8 @@ app.get(getGoogleOAuthCallbackPath(), handleGoogleOAuthCallback);
 app.get('/healthz', (_req, res) => {
   res.status(200).json({ status: 'ok' });
 });
+
+app.use(publicPagesRouter);
 
 app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   logger.error({ err }, 'Unhandled error');
