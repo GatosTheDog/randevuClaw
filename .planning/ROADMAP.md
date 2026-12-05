@@ -105,6 +105,7 @@ See: `.planning/milestones/v1.6-ROADMAP.md`
 - [ ] **Phase 28: Admin Menu Discoverability** - Payment recording, setup editing, and escalation reply are all reachable from `/menu`; dead decorative buttons removed
 - [ ] **Phase 29: Booking & List Clarity** - Slots, cancel prompts, and booking lists show accurate, contextual information instead of raw IDs or stale bookable slots
 - [ ] **Phase 30: Client Identification & Menu Reliability** - Owner tools accept client names instead of raw Telegram IDs; persistent menu button reliability investigated and fixed/documented
+- [ ] **Phase 31: Inbound Google Calendar Sync** - Owner deletes and time moves made in Google Calendar flow back into the DB, validated, with revert-on-invalid
 
 #### Phase 25.1: Google Calendar for Client & Admin Bookings (INSERTED)
 
@@ -221,6 +222,24 @@ Plans:
 
 **Plans**: TBD
 
+#### Phase 31: Inbound Google Calendar Sync
+
+**Goal**: Owner-initiated deletes and time moves made directly in Google Calendar become the source of truth for the booking — validated, with the client notified, and automatically reverted when the edit is illegal.
+**Depends on**: Phase 25.1 (owner Google Calendar sync + OAuth) — complete. Reuses its OAuth tokens and `getCalendarClientForBusiness`; the existing `calendar.events` scope already covers `events.list`, so no re-consent and no new Google Cloud setup.
+**Requirements**: (none — operator-reported defect, no v1.7 REQ id)
+**Design brief**: `scratchpad/inbound-calendar-sync-BRIEF.md` — mechanism already decided, 11 numbered decisions (D-01..D-11), two-commit rollout, 14 test cases. Read before planning.
+**Success Criteria** (what must be TRUE):
+
+  1. An owner deleting a bot-created event in Google Calendar cancels the booking, restores the client's session credit, and notifies the client in Greek.
+  2. An owner dragging a bot-created event to a different legal time updates that booking's date/time in place and notifies the client in Greek.
+  3. An illegal move (past time, outside business hours, occupied slot, not on the whole hour, or a class booking) is written back to its stored time, with the owner told why in Greek and the client told nothing.
+  4. The bot's own writes are never re-ingested as owner edits (etag + `extendedProperties.private.bookingId` echo guard), and the owner's unrelated personal calendar events are ignored silently.
+  5. A business whose sync token is absent or invalidated recovers without replaying its entire calendar history as fresh changes (establish-only first pass; bounded resync on HTTP 410).
+
+**Notes**: Mechanism is incremental `events.list` with a persisted `syncToken` on the existing poller interval — `events.watch` push is explicitly out of scope. Requires 3 nullable columns (`businesses.google_sync_token`, `businesses.google_sync_token_updated_at`, `bookings.calendar_event_etag`). Ships in two deliberate commits that must not be collapsed: commit 1 observe-only (classify + notify owner, mutate nothing), commit 2 auto-apply with revert-on-invalid.
+
+**Plans**: TBD
+
 ## Progress
 
 | Phase | Milestone | Plans Complete | Status | Completed |
@@ -255,6 +274,7 @@ Plans:
 | 28. Admin Menu Discoverability | v1.7 | 0/TBD | Not started | - |
 | 29. Booking & List Clarity | v1.7 | 0/TBD | Not started | - |
 | 30. Client Identification & Menu Reliability | v1.7 | 0/TBD | Not started | - |
+| 31. Inbound Google Calendar Sync | v1.7 | 0/TBD | Not started | - |
 
 ## Backlog
 
