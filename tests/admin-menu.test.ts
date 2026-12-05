@@ -1528,6 +1528,108 @@ describe('showClientsList — remaining-slots annotation (Phase 30)', () => {
 });
 
 // ---------------------------------------------------------------------------
+// showClientsList — pagination (quick task 261205-jfc)
+// ---------------------------------------------------------------------------
+
+function buildClientFixture(n: number) {
+  return Array.from({ length: n }, (_, i) => ({
+    clientBusinessRelationshipId: i + 1,
+    clientName: 'Client' + (i + 1),
+    senderPhone: '301' + (i + 1),
+  }));
+}
+
+describe('showClientsList — pagination (quick 261205-jfc)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+
+    const telegramClient = require('../src/telegram/client');
+    telegramClient.sendTelegramMessageWithKeyboard.mockResolvedValue({ messageId: 2 });
+  });
+
+  test('first page (25 clients, default page) shows 20 rows + Επόμενα nav, no Προηγούμενα', async () => {
+    const billingQueries = require('../src/billing/queries');
+    billingQueries.getAllClientsForBusiness.mockResolvedValue(buildClientFixture(25));
+    billingQueries.getActiveMembershipsForBusiness.mockResolvedValue(new Map());
+
+    const telegramClient = require('../src/telegram/client');
+    await showClientsList('123', mockBusiness);
+
+    const keyboard = (telegramClient.sendTelegramMessageWithKeyboard as jest.Mock).mock.calls[0][2];
+    expect(keyboard.length).toBe(22); // 20 client rows + nav row + back row
+    expect(keyboard[20]).toEqual([{ text: 'Επόμενα »', callback_data: 'menu:clients:page:2' }]);
+  });
+
+  test('page 2 of the same 25 clients shows remaining 5 rows + Προηγούμενα nav, no Επόμενα', async () => {
+    const billingQueries = require('../src/billing/queries');
+    billingQueries.getAllClientsForBusiness.mockResolvedValue(buildClientFixture(25));
+    billingQueries.getActiveMembershipsForBusiness.mockResolvedValue(new Map());
+
+    const telegramClient = require('../src/telegram/client');
+    await showClientsList('123', mockBusiness, 2);
+
+    const keyboard = (telegramClient.sendTelegramMessageWithKeyboard as jest.Mock).mock.calls[0][2];
+    expect(keyboard.length).toBe(7); // 5 client rows + nav row + back row
+    expect(keyboard[5]).toEqual([{ text: '« Προηγούμενα', callback_data: 'menu:clients:page:1' }]);
+  });
+
+  test('header text shows exact range + total for page 1 and page 2', async () => {
+    const billingQueries = require('../src/billing/queries');
+    billingQueries.getAllClientsForBusiness.mockResolvedValue(buildClientFixture(25));
+    billingQueries.getActiveMembershipsForBusiness.mockResolvedValue(new Map());
+
+    const telegramClient = require('../src/telegram/client');
+    await showClientsList('123', mockBusiness);
+    expect((telegramClient.sendTelegramMessageWithKeyboard as jest.Mock).mock.calls[0][1]).toBe(
+      'Πελάτες (1-20 από 25):'
+    );
+
+    await showClientsList('123', mockBusiness, 2);
+    expect((telegramClient.sendTelegramMessageWithKeyboard as jest.Mock).mock.calls[1][1]).toBe(
+      'Πελάτες (21-25 από 25):'
+    );
+  });
+
+  test('fewer than one page (5 clients) renders zero nav buttons', async () => {
+    const billingQueries = require('../src/billing/queries');
+    billingQueries.getAllClientsForBusiness.mockResolvedValue(buildClientFixture(5));
+    billingQueries.getActiveMembershipsForBusiness.mockResolvedValue(new Map());
+
+    const telegramClient = require('../src/telegram/client');
+    await showClientsList('123', mockBusiness);
+
+    const keyboard = (telegramClient.sendTelegramMessageWithKeyboard as jest.Mock).mock.calls[0][2];
+    expect(keyboard.length).toBe(6); // 5 client rows + back row, no nav row
+  });
+
+  test('out-of-range page (99 against 5 clients) clamps to the single valid page without error', async () => {
+    const billingQueries = require('../src/billing/queries');
+    billingQueries.getAllClientsForBusiness.mockResolvedValue(buildClientFixture(5));
+    billingQueries.getActiveMembershipsForBusiness.mockResolvedValue(new Map());
+
+    const telegramClient = require('../src/telegram/client');
+    await showClientsList('123', mockBusiness, 99);
+
+    expect((telegramClient.sendTelegramMessageWithKeyboard as jest.Mock).mock.calls[0][1]).toBe(
+      'Πελάτες (1-5 από 5):'
+    );
+  });
+
+  test("handleMenuCallback 'clients:page' with id 2 routes through to page 2", async () => {
+    const billingQueries = require('../src/billing/queries');
+    billingQueries.getAllClientsForBusiness.mockResolvedValue(buildClientFixture(25));
+    billingQueries.getActiveMembershipsForBusiness.mockResolvedValue(new Map());
+
+    const telegramClient = require('../src/telegram/client');
+    await handleMenuCallback({ menuAction: 'clients:page', id: 2 }, mockBusiness, '123');
+
+    expect((telegramClient.sendTelegramMessageWithKeyboard as jest.Mock).mock.calls[0][1]).toBe(
+      'Πελάτες (21-25 από 25):'
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Ειδοποίηση Πελατών — manual renewal-notification menu (Phase 30)
 // ---------------------------------------------------------------------------
 
@@ -1703,6 +1805,78 @@ describe('showNotifyClientList — single-client path, step 1', () => {
       '123',
       'Δεν υπάρχουν πελάτες με ενεργή συνδρομή.',
       [[{ text: '« Πίσω στο Μενού', callback_data: 'menu:root' }]]
+    );
+  });
+});
+
+describe('showNotifyClientList — pagination (quick 261205-jfc)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    const telegramClient = require('../src/telegram/client');
+    telegramClient.sendTelegramMessageWithKeyboard.mockResolvedValue({ messageId: 1 });
+  });
+
+  function mockAllActiveFixture(n: number) {
+    const fixture = buildClientFixture(n);
+    const billingQueries = require('../src/billing/queries');
+    billingQueries.getAllClientsForBusiness.mockResolvedValue(fixture);
+    billingQueries.getActiveMembershipsForBusiness.mockResolvedValue(
+      new Map(fixture.map((c) => [c.senderPhone, { sessionsRemaining: 5, expiresAt: new Date('2030-01-01') }]))
+    );
+    return fixture;
+  }
+
+  test('25 clients all with active memberships: page 1 shows 20 rows + Επόμενα nav, no Προηγούμενα', async () => {
+    mockAllActiveFixture(25);
+
+    const telegramClient = require('../src/telegram/client');
+    await showNotifyClientList('123', mockBusiness);
+
+    const keyboard = (telegramClient.sendTelegramMessageWithKeyboard as jest.Mock).mock.calls[0][2];
+    expect(keyboard.length).toBe(22); // 20 client rows + nav row + back row
+    expect(keyboard[20]).toEqual([{ text: 'Επόμενα »', callback_data: 'menu:notify:select_page:2' }]);
+  });
+
+  test('page 2 of the same 25 clients shows remaining 5 rows + Προηγούμενα nav, no Επόμενα', async () => {
+    mockAllActiveFixture(25);
+
+    const telegramClient = require('../src/telegram/client');
+    await showNotifyClientList('123', mockBusiness, 2);
+
+    const keyboard = (telegramClient.sendTelegramMessageWithKeyboard as jest.Mock).mock.calls[0][2];
+    expect(keyboard.length).toBe(7); // 5 client rows + nav row + back row
+    expect(keyboard[5]).toEqual([{ text: '« Προηγούμενα', callback_data: 'menu:notify:select_page:1' }]);
+  });
+
+  test('header text is exact "Επίλεξε πελάτη (1-20 από 25):" on page 1', async () => {
+    mockAllActiveFixture(25);
+
+    const telegramClient = require('../src/telegram/client');
+    await showNotifyClientList('123', mockBusiness);
+
+    expect((telegramClient.sendTelegramMessageWithKeyboard as jest.Mock).mock.calls[0][1]).toBe(
+      'Επίλεξε πελάτη (1-20 από 25):'
+    );
+  });
+
+  test('fewer than one page of active-membership clients renders zero nav buttons', async () => {
+    mockAllActiveFixture(5);
+
+    const telegramClient = require('../src/telegram/client');
+    await showNotifyClientList('123', mockBusiness);
+
+    const keyboard = (telegramClient.sendTelegramMessageWithKeyboard as jest.Mock).mock.calls[0][2];
+    expect(keyboard.length).toBe(6); // 5 client rows + back row, no nav row
+  });
+
+  test("handleMenuCallback 'notify:select_page' with id 2 routes through to page 2", async () => {
+    mockAllActiveFixture(25);
+
+    const telegramClient = require('../src/telegram/client');
+    await handleMenuCallback({ menuAction: 'notify:select_page', id: 2 }, mockBusiness, '123');
+
+    expect((telegramClient.sendTelegramMessageWithKeyboard as jest.Mock).mock.calls[0][1]).toBe(
+      'Επίλεξε πελάτη (21-25 από 25):'
     );
   });
 });
