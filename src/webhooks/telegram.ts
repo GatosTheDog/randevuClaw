@@ -492,31 +492,36 @@ async function handleFoundBusiness(
 
     // CMENU-01: /start command — structured keyboard, no Gemini round-trip.
     if (messageText.trim() === '/start') {
-      await withBusinessContext(business.id, async () => {
-        // Phase 28 (D-03): defensively clear any pending escalation reply
-        // keyed to this sender before proceeding. In this codebase's current
-        // control flow, an owner always returns earlier (the owner branch
-        // above), so this only ever executes for non-owner senders today —
-        // included to match D-03's literal "any /menu or /start tap" wording
-        // and to defend against any future restructuring that lets an owner
-        // reach this branch. CR-01: scoped by business.id, since one
-        // Telegram account can own multiple businesses.
-        clearPendingReply(business.id, senderTelegramId);
-        // Phase 27 (COMP-01/COMP-02, D-01/D-02): hard consent gate — a client
-        // who has not yet accepted the merged Ναι/Όχι consent+registration
-        // prompt sees ONLY that prompt, never the client menu.
-        const { consentGiven } = await getOrCreateClientRelationship(business.id, senderTelegramId);
-        if (!consentGiven) {
-          await sendTelegramMessageWithKeyboard(
-            senderTelegramId,
-            CONSENT_PROMPT_GREEK_TEMPLATE(business),
-            CONSENT_KEYBOARD
-          );
-        } else {
-          await showClientRootMenu(senderTelegramId, business);
-        }
-        await markTelegramUpdateProcessed(updateId, business.id);
-      });
+      // Phase 28 (D-03): defensively clear any pending escalation reply
+      // keyed to this sender before proceeding. In this codebase's current
+      // control flow, an owner always returns earlier (the owner branch
+      // above), so this only ever executes for non-owner senders today —
+      // included to match D-03's literal "any /menu or /start tap" wording
+      // and to defend against any future restructuring that lets an owner
+      // reach this branch. CR-01: scoped by business.id, since one
+      // Telegram account can own multiple businesses. Synchronous/in-memory,
+      // no DB — stays outside any transaction either way.
+      clearPendingReply(business.id, senderTelegramId);
+      // Debug (db-connection-churn-and-transaction-scope, 261205-k13): the
+      // consent read and the trailing markTelegramUpdateProcessed each get
+      // their own short transaction; the Telegram send in between (consent
+      // prompt or showClientRootMenu) runs with no transaction open.
+      // Phase 27 (COMP-01/COMP-02, D-01/D-02): hard consent gate — a client
+      // who has not yet accepted the merged Ναι/Όχι consent+registration
+      // prompt sees ONLY that prompt, never the client menu.
+      const { consentGiven } = await withBusinessContext(business.id, () =>
+        getOrCreateClientRelationship(business.id, senderTelegramId)
+      );
+      if (!consentGiven) {
+        await sendTelegramMessageWithKeyboard(
+          senderTelegramId,
+          CONSENT_PROMPT_GREEK_TEMPLATE(business),
+          CONSENT_KEYBOARD
+        );
+      } else {
+        await showClientRootMenu(senderTelegramId, business);
+      }
+      await withBusinessContext(business.id, () => markTelegramUpdateProcessed(updateId, business.id));
       logger.info(
         { updateId, businessId: business.id, elapsedMs: Date.now() - startedAt },
         'handleFoundBusiness: exit (/start branch)'
@@ -998,12 +1003,13 @@ async function handleCallbackQuery(
 ): Promise<void> {
   const parsed = parseCallbackData(callbackQuery.data);
 
-  // answerCallbackQuery MUST fire before any DB work (RESEARCH.md Pitfall 4:
-  // Telegram's client-side spinner keeps spinning until this is acknowledged).
-  // Dismiss spinner with no text — ownership and CAS must both succeed before
-  // showing action-specific confirmation (WR-01: prevents false "confirmed"
-  // popup for non-owners who craft a callback_query with approve_<id> data).
-  await answerCallbackQuery(callbackQuery.id);
+  // Debug (db-connection-churn-and-transaction-scope, 261205-k13): the caller
+  // (handleTelegramWebhookPost) now calls answerCallbackQuery BEFORE opening
+  // this function's wrapping withBusinessContext transaction, so a
+  // late/expired callback_query token ("query is too old") can no longer
+  // trigger a rollback of DB work already performed inside this dispatch.
+  // Previously this was the first statement here, running as the first
+  // thing inside the already-open transaction (RESEARCH.md Pitfall 4).
 
   if (!parsed) {
     logger.warn({ data: callbackQuery.data }, 'Malformed callback_query data');
@@ -1807,7 +1813,17 @@ export async function handleTelegramWebhookPost(req: Request, res: Response): Pr
 
         // Non-AI callbacks (booking approval, menu actions, billing) are fast
         // enough to complete within a single short transaction.
+        //
+        // Debug (db-connection-churn-and-transaction-scope, 261205-k13):
+        // answerCallbackQuery now fires BEFORE the wrapping transaction opens
+        // (moved out of handleCallbackQuery, which used to call it as its
+        // first statement inside the transaction) — production logs showed a
+        // "query is too old" Telegram error (expired callback_query token)
+        // thrown from inside that transaction, triggering a needless
+        // rollback of DB work. answerCallbackQuery performs no DB write, so
+        // moving it earlier changes nothing about what it can do.
         const dispatchStartedAt = Date.now();
+        await answerCallbackQuery(update.callback_query!.id);
         await withBusinessContext(business.id, () =>
           handleCallbackQuery(update.callback_query!, senderTelegramId, business)
         );
