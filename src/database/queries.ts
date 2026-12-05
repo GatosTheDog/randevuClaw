@@ -577,6 +577,35 @@ export async function updateBookingStatusIfPending(
   return rows[0] ?? null;
 }
 
+// Quick task 261205-fei (T-fei-01/T-fei-02): generalizes updateBookingStatusIfPending's
+// compare-and-swap idea to BOTH active statuses at once — the admin cancel/
+// reschedule flows may act on a booking that is either pending_owner_approval
+// OR already confirmed (not just pending), unlike the owner-approval flow
+// above which only ever transitions a pending row. The businessId condition
+// in the WHERE clause IS the cross-tenant guard (a forged bookingId belonging
+// to another business matches zero rows); the bookingStatus condition IS the
+// double-action guard (a second call after the first already transitioned the
+// row matches zero rows, so the caller correctly skips any associated
+// capacity release).
+export async function updateBookingStatusIfActive(
+  businessId: number,
+  bookingId: number,
+  newStatus: string
+): Promise<Booking | null> {
+  const rows = await getConn()
+    .update(bookings)
+    .set({ bookingStatus: newStatus })
+    .where(
+      and(
+        eq(bookings.businessId, businessId),
+        eq(bookings.id, bookingId),
+        inArray(bookings.bookingStatus, ['pending_owner_approval', 'confirmed'])
+      )
+    )
+    .returning();
+  return rows[0] ?? null;
+}
+
 export async function updateBookingOwnerMessageId(
   bookingId: number,
   telegramMessageId: number

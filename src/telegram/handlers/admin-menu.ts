@@ -20,14 +20,24 @@ import {
   findClientBusinessRelationshipById,
   deleteClientBookingData,
   deleteClientBusinessRelationship,
+  findBookingById,
+  listClientBookings,
+  updateBookingStatusIfActive,
 } from '../../database/queries';
 import { businesses } from '../../database/schema';
 import { formatAgendaMessage } from '../../scheduler/agenda';
 import { isoDateInAthens, formatExpiryDateGreek } from '../../utils/timezone';
 import { logger } from '../../utils/logger';
 import { findBusinessByOwnerTelegramId } from '../../onboarding/queries';
-import { listSessions, cancelSession, cascadeCancelSessionBookings, findSessionInstanceById } from '../../session/manager';
-import { formatDateButtonLabel, dateToCallbackId, callbackIdToDate } from '../../utils/date-picker';
+import {
+  listSessions,
+  cancelSession,
+  cascadeCancelSessionBookings,
+  findSessionInstanceById,
+  releaseSessionCapacity,
+  bookSessionInstance,
+} from '../../session/manager';
+import { formatDateButtonLabel, dateToCallbackId, callbackIdToDate, buildWeekGridRows } from '../../utils/date-picker';
 import {
   InlineKeyboard,
   sendTelegramMessage,
@@ -42,6 +52,9 @@ import {
   getActiveMembershipsForBusiness,
   findMembershipsExpiringIn7Days,
   deleteClientBillingData,
+  findMembershipByBooking,
+  restoreCredit,
+  linkRescheduledBooking,
 } from '../../billing/queries';
 import { sendBusinessInvite } from '../../invites/generator';
 import { showClientSelection } from './payment-flow';
@@ -49,6 +62,8 @@ import { handleCalendarCommand, handleCalendarDisconnect } from './calendar-conn
 import { BACK_MENU_LABELS } from '../../utils/greek-messages';
 import { GOOGLE_CONNECT_CALLBACK_DATA, GOOGLE_CONNECT_BUTTON_LABEL } from '../../google/constants';
 import { handleGoogleCalendarConnect } from './google-calendar-connect';
+import { deleteBookingFromCalendar } from '../../calendar/sync';
+import { processBookingConfirmedForCalendar } from '../../calendar/confirmation';
 
 // Exported so telegram.ts can use it in the parseCallbackData return union.
 // Discriminant field: menuAction — unique across all existing result types
@@ -657,8 +672,10 @@ export async function showClientBalance(
   const backButton = { text: BACK_MENU_LABELS.ADMIN, callback_data: 'menu:root' };
   const deleteFullData = `menu:clients:del_full_confirm:${relId}`;
   const unlinkData = `menu:clients:del_unlink_confirm:${relId}`;
+  const bookingsData = 'menu:clients:bookings:' + relId;
   assertCallbackDataSize(deleteFullData);
   assertCallbackDataSize(unlinkData);
+  assertCallbackDataSize(bookingsData);
 
   let keyboard: InlineKeyboard;
 
@@ -666,6 +683,7 @@ export async function showClientBalance(
     const nudgeData = `menu:clients:nudge:${relId}`;
     assertCallbackDataSize(nudgeData);
     keyboard = [
+      [{ text: 'Κρατήσεις', callback_data: bookingsData }],
       [{ text: 'Αποστολή υπενθύμισης', callback_data: nudgeData }],
       [{ text: 'Πλήρης διαγραφή', callback_data: deleteFullData }],
       [{ text: 'Αφαίρεση από λίστα', callback_data: unlinkData }],
@@ -673,6 +691,7 @@ export async function showClientBalance(
     ];
   } else {
     keyboard = [
+      [{ text: 'Κρατήσεις', callback_data: bookingsData }],
       [{ text: 'Πλήρης διαγραφή', callback_data: deleteFullData }],
       [{ text: 'Αφαίρεση από λίστα', callback_data: unlinkData }],
       [backButton],
@@ -680,6 +699,175 @@ export async function showClientBalance(
   }
 
   await sendTelegramMessageWithKeyboard(chatId, messageText, keyboard);
+}
+
+// ---------------------------------------------------------------------------
+// Quick task 261205-fei (Feature B): Κρατήσεις list + admin booking cancel.
+// Mirrors the show*Confirm / handle*Execute split used everywhere else in
+// this file. No owner-approval loop — the admin IS the approval authority
+// (locked decision, R3/R6).
+// ---------------------------------------------------------------------------
+
+/**
+ * Lists up to 10 of a client's active bookings with per-booking Ακύρωση/
+ * Αλλαγή actions (R2). T-fei-01: ownership check mirrors showClientBalance's
+ * exact rel.businessId === business.id guard before any further lookup.
+ */
+export async function showClientBookingsList(
+  chatId: string,
+  business: Business,
+  relId: number
+): Promise<void> {
+  const rel = await findClientBusinessRelationshipById(relId);
+
+  if (rel?.businessId !== business.id) {
+    await sendTelegramMessage(chatId, 'Ο πελάτης δεν βρέθηκε.');
+    return;
+  }
+
+  const displayName = rel.clientName ?? rel.senderPhone;
+  const backButton = { text: BACK_MENU_LABELS.ADMIN, callback_data: 'menu:clients:balance:' + relId };
+  assertCallbackDataSize(backButton.callback_data);
+
+  const clientBookings = await listClientBookings(business.id, rel.senderPhone);
+
+  if (clientBookings.length === 0) {
+    await sendTelegramMessageWithKeyboard(
+      chatId,
+      `Ο πελάτης ${displayName} δεν έχει ενεργές κρατήσεις.`,
+      [[backButton]]
+    );
+    return;
+  }
+
+  const capped = clientBookings.slice(0, 10);
+
+  const serviceNamesById = new Map<number, string>();
+  for (const booking of capped) {
+    if (!serviceNamesById.has(booking.serviceId)) {
+      const service = await findServiceById(business.id, booking.serviceId);
+      serviceNamesById.set(booking.serviceId, service?.name ?? '(άγνωστη υπηρεσία)');
+    }
+  }
+
+  const lines = capped.map((b, i) => {
+    const serviceName = serviceNamesById.get(b.serviceId);
+    const statusLabel = b.bookingStatus === 'pending_owner_approval' ? 'Εκκρεμεί έγκριση' : 'Επιβεβαιωμένη';
+    return `${i + 1}. ${serviceName} — ${b.calendarDate} ${b.calendarTime} (${statusLabel})`;
+  });
+
+  const keyboard: InlineKeyboard = capped.map((b, i) => {
+    const cancelData = 'menu:clients:bk_cancel_confirm:' + b.id;
+    const reschData = 'menu:clients:bk_resch_date:' + b.id;
+    assertCallbackDataSize(cancelData);
+    assertCallbackDataSize(reschData);
+    return [
+      { text: 'Ακύρωση ' + (i + 1), callback_data: cancelData },
+      { text: 'Αλλαγή ' + (i + 1), callback_data: reschData },
+    ];
+  });
+  keyboard.push([backButton]);
+
+  await sendTelegramMessageWithKeyboard(
+    chatId,
+    `Κρατήσεις — ${displayName}:\n\n${lines.join('\n')}`,
+    keyboard
+  );
+}
+
+/**
+ * Ναι/Όχι confirmation before cancelling a specific booking (R2/R3).
+ * T-fei-01: findBookingById is already businessId-scoped — this IS the
+ * cross-tenant guard for booking ids, same role findClientBusinessRelationshipById
+ * + explicit check plays for relationship ids.
+ */
+export async function showAdminBookingCancelConfirm(
+  chatId: string,
+  business: Business,
+  bookingId: number
+): Promise<void> {
+  const booking = await findBookingById(business.id, bookingId);
+  if (!booking) {
+    await sendTelegramMessage(chatId, 'Η κράτηση δεν βρέθηκε.');
+    return;
+  }
+
+  const service = await findServiceById(business.id, booking.serviceId);
+  const serviceName = service?.name ?? '(άγνωστη υπηρεσία)';
+
+  const yesData = 'menu:clients:bk_cancel_yes:' + bookingId;
+  const noData = 'menu:clients:bk_cancel_no:' + bookingId;
+  assertCallbackDataSize(yesData);
+  assertCallbackDataSize(noData);
+
+  await sendTelegramMessageWithKeyboard(
+    chatId,
+    `Να ακυρωθεί η κράτηση:\n${serviceName}\n${booking.calendarDate} ${booking.calendarTime};\n\nΟ πελάτης θα ειδοποιηθεί αμέσως.`,
+    [[
+      { text: 'Ναι', callback_data: yesData },
+      { text: 'Όχι', callback_data: noData },
+    ]]
+  );
+}
+
+/**
+ * Executes an immediate admin-initiated cancel (R3, locked decision — no
+ * owner-approval loop). updateBookingStatusIfActive's businessId-scoped CAS
+ * is BOTH the cross-tenant guard and the double-action guard: if it resolves
+ * null, this booking either belongs to another business or was already
+ * resolved by a prior/racing tap, and every side-effect below is correctly
+ * skipped (T-fei-02).
+ */
+export async function handleAdminBookingCancelExecute(
+  chatId: string,
+  business: Business,
+  bookingId: number
+): Promise<void> {
+  const backKeyboard: InlineKeyboard = [[{ text: BACK_MENU_LABELS.ADMIN, callback_data: 'menu:root' }]];
+
+  const updated = await updateBookingStatusIfActive(business.id, bookingId, 'cancelled');
+  if (!updated) {
+    await sendTelegramMessageWithKeyboard(
+      chatId,
+      'Η κράτηση δεν βρέθηκε ή έχει ήδη ακυρωθεί.',
+      backKeyboard
+    );
+    return;
+  }
+
+  // R3: capacity release guarded behind sessionInstanceId !== null — open-slot
+  // bookings have no session instance and must not call this (mirrors
+  // releaseExpiredSessionBooking in src/conversation/expiry-poller.ts).
+  if (updated.sessionInstanceId !== null) {
+    await releaseSessionCapacity(updated.sessionInstanceId);
+  }
+
+  const membershipId = await findMembershipByBooking(updated.id);
+  if (membershipId !== null) {
+    await restoreCredit(membershipId, updated.id, 'booking:' + updated.id + ':credit');
+  }
+
+  try {
+    await deleteBookingFromCalendar(updated, business);
+  } catch (err) {
+    logger.error({ err, bookingId: updated.id }, 'Admin cancel: calendar delete failed (best-effort)');
+  }
+
+  try {
+    if (business.botToken) {
+      await botTokenStore.run(business.botToken, async () => {
+        await sendTelegramMessage(updated.clientPhone, 'Η κράτησή σας ακυρώθηκε από τον διαχειριστή.');
+      });
+    }
+  } catch (err) {
+    logger.error({ err, bookingId: updated.id }, 'Admin cancel: client notification failed (best-effort)');
+  }
+
+  await sendTelegramMessageWithKeyboard(
+    chatId,
+    'Η κράτηση ακυρώθηκε και ο πελάτης ειδοποιήθηκε.',
+    backKeyboard
+  );
 }
 
 /**
@@ -1310,6 +1498,41 @@ export async function handleMenuCallback(
         return;
       }
       await showClientBalance(chatId, business, result.id);
+      break;
+    }
+
+    case menuAction === 'clients:bookings': {
+      if (result.id === undefined) {
+        await sendTelegramMessage(chatId, 'Σφάλμα: λείπει το αναγνωριστικό πελάτη.');
+        return;
+      }
+      await showClientBookingsList(chatId, business, result.id);
+      break;
+    }
+
+    case menuAction === 'clients:bk_cancel_confirm': {
+      if (result.id === undefined) {
+        await sendTelegramMessage(chatId, 'Σφάλμα: λείπει το αναγνωριστικό κράτησης.');
+        return;
+      }
+      await showAdminBookingCancelConfirm(chatId, business, result.id);
+      break;
+    }
+
+    case menuAction === 'clients:bk_cancel_yes': {
+      if (result.id === undefined) {
+        await sendTelegramMessage(chatId, 'Σφάλμα: λείπει το αναγνωριστικό κράτησης.');
+        return;
+      }
+      await handleAdminBookingCancelExecute(chatId, business, result.id);
+      break;
+    }
+
+    case menuAction === 'clients:bk_cancel_no': {
+      await sendTelegramMessage(chatId, 'Η ακύρωση ματαιώθηκε.');
+      await sendTelegramMessageWithKeyboard(chatId, 'Τι άλλο θέλεις να κάνεις;', [
+        [{ text: BACK_MENU_LABELS.ADMIN, callback_data: 'menu:root' }],
+      ]);
       break;
     }
 
