@@ -109,6 +109,12 @@ export const clientBusinessRelationships = pgTable(
     // surname (still first_name-only, or @username, or null otherwise) —
     // comment-only change, column type unchanged.
     clientName: text('client_name'),
+    // Quick task 261205-i3x: set true only by the new admin "Μετονομασία"
+    // rename write path (updateClientRelationshipName with manuallySet=true).
+    // When true, insertClientBusinessRelationship's D-04 auto-upsert preserves
+    // the existing client_name instead of overwriting it with the latest
+    // Telegram display name on the client's next inbound message.
+    nameManuallySet: boolean('name_manually_set').notNull().default(false),
     // Phase 27 (COMP-01/COMP-02, D-01/D-04): repurposed from implied-consent
     // (default true) to explicit-opt-in-required (default false). A fresh
     // row now starts unconsented until the client accepts the hard Ναι/Όχι

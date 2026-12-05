@@ -100,6 +100,8 @@ export interface ClientBusinessRelationship {
   senderPhone: string;
   /** Phase 7 (D-04): captured from Telegram from.first_name, upserted on every message. Quick 261205-fei: combined "first_name + last_name" when Telegram supplies a surname. */
   clientName: string | null;
+  /** Quick task 261205-i3x: true once an admin manually renames this client; makes the D-04 auto-upsert preserve clientName instead of overwriting it. */
+  nameManuallySet: boolean;
   consentGiven: boolean;
   consentTimestamp: Date;
   createdAt: Date;
@@ -251,6 +253,15 @@ export async function findClientBusinessRelationship(
  * onConflictDoUpdate SET clause still excludes consentGiven (unchanged), so
  * a racing/repeat first-contact upsert can never reset an already-accepted
  * consent back to false (PITFALLS.md Pitfall 3).
+ *
+ * EXCEPTION (quick task 261205-i3x): the "always upsert clientName" rule
+ * above no longer holds unconditionally. Once an admin has manually renamed
+ * this client (name_manually_set = true, set only via updateClientRelationshipName's
+ * manuallySet=true argument), this upsert's CASE expression preserves the
+ * existing clientName instead of overwriting it with the latest Telegram
+ * display name. This is a single atomic UPSERT statement — there is no
+ * read-then-write race between a manual rename and a concurrent auto-upsert
+ * (T-i3x-03).
  */
 export async function insertClientBusinessRelationship(
   businessId: number,
@@ -268,8 +279,19 @@ export async function insertClientBusinessRelationship(
     })
     .onConflictDoUpdate({
       target: [clientBusinessRelationships.businessId, clientBusinessRelationships.senderPhone],
-      // D-04: always upsert clientName to reflect the latest Telegram display name
-      set: { clientName, consentTimestamp: new Date() },
+      // D-04 + quick 261205-i3x: upsert clientName to reflect the latest
+      // Telegram display name UNLESS name_manually_set is already true on the
+      // existing row, in which case the existing clientName is preserved.
+      // Standard Postgres INSERT ... ON CONFLICT DO UPDATE semantics: the
+      // unqualified column reference (clientBusinessRelationships.nameManuallySet /
+      // .clientName) resolves to the EXISTING (pre-conflict) row, while the
+      // literal `excluded.client_name` text refers to the value from THIS
+      // insert attempt (the latest Telegram display name passed as the
+      // clientName parameter).
+      set: {
+        clientName: sql`CASE WHEN ${clientBusinessRelationships.nameManuallySet} THEN ${clientBusinessRelationships.clientName} ELSE excluded.client_name END`,
+        consentTimestamp: new Date(),
+      },
     })
     .returning();
 
@@ -1163,14 +1185,22 @@ export async function deleteClientBusinessRelationship(
  * clause is an ownership guard mirroring deleteClientBusinessRelationship's
  * own (relId, businessId) pattern — a relId belonging to a different
  * business silently matches zero rows rather than throwing.
+ *
+ * Quick task 261205-i3x: extended with `manuallySet`, written atomically
+ * alongside clientName in the same UPDATE statement. `manuallySet` controls
+ * whether insertClientBusinessRelationship's D-04 auto-upsert will later
+ * preserve or keep overwriting this name — the admin rename path
+ * (src/telegram/handlers/admin-menu.ts handleRenameClientSubmit) always
+ * passes `true`; scripts/backfill-client-names.ts always passes `false`.
  */
 export async function updateClientRelationshipName(
   businessId: number,
   relId: number,
-  clientName: string
+  clientName: string,
+  manuallySet: boolean
 ): Promise<void> {
   await getConn()
     .update(clientBusinessRelationships)
-    .set({ clientName })
+    .set({ clientName, nameManuallySet: manuallySet })
     .where(and(eq(clientBusinessRelationships.id, relId), eq(clientBusinessRelationships.businessId, businessId)));
 }

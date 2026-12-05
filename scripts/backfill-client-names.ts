@@ -71,7 +71,9 @@ export async function runBackfill(apply: boolean, delayMs: number = DEFAULT_DELA
               newName,
             });
             if (apply) {
-              await updateClientRelationshipName(business.id, client.clientBusinessRelationshipId, newName);
+              // Quick task 261205-i3x: 4th arg `false` — a backfill-derived
+              // name must never be marked as a manual override.
+              await updateClientRelationshipName(business.id, client.clientBusinessRelationshipId, newName, false);
             }
             result.updated++;
           }

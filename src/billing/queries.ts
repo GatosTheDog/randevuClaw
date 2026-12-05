@@ -272,6 +272,8 @@ export type AllTimeClient = {
   clientBusinessRelationshipId: number;
   clientName: string | null;
   senderPhone: string;
+  /** Quick task 261205-i3x: lets scripts/backfill-client-names.ts skip manually-renamed clients without a second query. */
+  nameManuallySet: boolean;
 };
 
 /**
@@ -291,6 +293,7 @@ export async function getAllClientsForBusiness(
       clientBusinessRelationshipId: clientBusinessRelationships.id,
       clientName: clientBusinessRelationships.clientName,
       senderPhone: clientBusinessRelationships.senderPhone,
+      nameManuallySet: clientBusinessRelationships.nameManuallySet,
     })
     .from(clientBusinessRelationships)
     .where(eq(clientBusinessRelationships.businessId, businessId))
