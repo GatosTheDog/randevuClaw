@@ -37,6 +37,9 @@ import {
   showClientBookingsList,
   showAdminBookingCancelConfirm,
   handleAdminBookingCancelExecute,
+  showAdminRescheduleDateList,
+  showAdminRescheduleSessionList,
+  handleAdminRescheduleExecute,
 } from '../src/telegram/handlers/admin-menu';
 import { Business, Booking } from '../src/database/queries';
 import { BACK_MENU_LABELS } from '../src/utils/greek-messages';
@@ -58,6 +61,7 @@ jest.mock('../src/scheduler/agenda');
 jest.mock('../src/invites/generator');
 jest.mock('../src/telegram/handlers/payment-flow');
 jest.mock('../src/telegram/handlers/google-calendar-connect');
+jest.mock('../src/calendar/confirmation');
 
 // ---------------------------------------------------------------------------
 // Test constants
@@ -878,6 +882,195 @@ describe('TEST GROUP 6: Κρατήσεις list + admin cancel flow', () => {
 
     const kbCalls = (telegramClient.sendTelegramMessageWithKeyboard as jest.Mock).mock.calls;
     expect(kbCalls.some((c: [string, string]) => c[1].includes('δεν βρέθηκε ή έχει ήδη ακυρωθεί'))).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// TEST GROUP 7: admin reschedule flow (quick 261205-fei)
+// ---------------------------------------------------------------------------
+
+describe('TEST GROUP 7: admin reschedule flow', () => {
+  const ORIGINAL_BOOKING: Booking = {
+    id: 100,
+    businessId: mockBusiness.id,
+    clientPhone: '30111222333',
+    serviceId: 7,
+    sessionInstanceId: 10,
+    calendarDate: '2026-08-01',
+    calendarTime: '10:00',
+    bookingStatus: 'confirmed',
+    requestId: 'req-100',
+    ownerTelegramMessageId: null,
+    rescheduledFromBookingId: null,
+    rebookGroupId: null,
+    calendarSyncStatus: 'pending',
+    googleCalendarEventId: null,
+    calendarSyncRetryCount: 0,
+    reminder24hSentAt: null,
+    reminder1hSentAt: null,
+    createdAt: new Date(),
+    expiresAt: null,
+  };
+
+  const NEW_SESSION = {
+    instanceId: 55,
+    catalogId: 1,
+    sessionDate: '2026-08-03',
+    sessionTime: '18:00',
+    bookedCount: 2,
+    capacity: 15,
+    serviceId: 7,
+  };
+
+  const SUPERSEDED_BOOKING: Booking = { ...ORIGINAL_BOOKING, bookingStatus: 'cancelled' };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+
+    const telegramClient = require('../src/telegram/client');
+    telegramClient.sendTelegramMessage.mockResolvedValue({ messageId: 1 });
+    telegramClient.sendTelegramMessageWithKeyboard.mockResolvedValue({ messageId: 2 });
+    telegramClient.botTokenStore.run.mockImplementation(async (_token: string, fn: () => Promise<void>) => fn());
+
+    const queries = require('../src/database/queries');
+    queries.findBookingById.mockResolvedValue({ ...ORIGINAL_BOOKING });
+    queries.updateBookingStatusIfActive.mockResolvedValue({ ...SUPERSEDED_BOOKING });
+    queries.findServiceById.mockResolvedValue({
+      id: 7,
+      businessId: mockBusiness.id,
+      name: 'Pilates',
+      durationMin: 60,
+      price: 6000,
+      createdAt: new Date(),
+    });
+
+    const sessionManager = require('../src/session/manager');
+    sessionManager.findSessionInstanceById.mockResolvedValue({ ...NEW_SESSION });
+    sessionManager.listSessions.mockResolvedValue([{ ...NEW_SESSION }]);
+    sessionManager.bookSessionInstance.mockResolvedValue({ status: 'success', bookingId: 999 });
+    sessionManager.releaseSessionCapacity.mockResolvedValue(undefined);
+
+    const billingQueries = require('../src/billing/queries');
+    billingQueries.findMembershipByBooking.mockResolvedValue(null);
+    billingQueries.linkRescheduledBooking.mockResolvedValue(undefined);
+    billingQueries.restoreCredit.mockResolvedValue(undefined);
+
+    const calendarSync = require('../src/calendar/sync');
+    calendarSync.deleteBookingFromCalendar.mockResolvedValue(true);
+
+    const calendarConfirmation = require('../src/calendar/confirmation');
+    calendarConfirmation.processBookingConfirmedForCalendar.mockResolvedValue({
+      clientCalendarMessage: '',
+      ownerSynced: false,
+    });
+  });
+
+  test('showAdminRescheduleDateList on a booking with sessionInstanceId null sends the fallback message and builds no date grid', async () => {
+    const queries = require('../src/database/queries');
+    queries.findBookingById.mockResolvedValue({ ...ORIGINAL_BOOKING, sessionInstanceId: null });
+
+    const sessionManager = require('../src/session/manager');
+    const telegramClient = require('../src/telegram/client');
+
+    await showAdminRescheduleDateList('123', mockBusiness, 100);
+
+    expect(sessionManager.listSessions).not.toHaveBeenCalled();
+    const kbCalls = (telegramClient.sendTelegramMessageWithKeyboard as jest.Mock).mock.calls;
+    expect(kbCalls.some((c: [string, string]) => c[1].includes('μόνο για κρατήσεις μαθημάτων'))).toBe(true);
+  });
+
+  test('showAdminRescheduleDateList on a booking not found sends "Η κράτηση δεν βρέθηκε." with only a back button', async () => {
+    const queries = require('../src/database/queries');
+    queries.findBookingById.mockResolvedValue(null);
+
+    const telegramClient = require('../src/telegram/client');
+
+    await showAdminRescheduleDateList('123', mockBusiness, 100);
+
+    const kbCalls = (telegramClient.sendTelegramMessageWithKeyboard as jest.Mock).mock.calls;
+    expect(kbCalls.length).toBe(1);
+    expect(kbCalls[0][1]).toBe('Η κράτηση δεν βρέθηκε.');
+    expect(kbCalls[0][2]).toEqual([[{ text: BACK_MENU_LABELS.ADMIN, callback_data: 'menu:root' }]]);
+  });
+
+  test('handleAdminRescheduleExecute on success calls bookSessionInstance with null activeMembership and "confirmed" initialStatus', async () => {
+    const sessionManager = require('../src/session/manager');
+
+    await handleAdminRescheduleExecute('123', mockBusiness, 100, 55);
+
+    expect(sessionManager.bookSessionInstance).toHaveBeenCalledWith(
+      mockBusiness.id,
+      55,
+      ORIGINAL_BOOKING.clientPhone,
+      NEW_SESSION.serviceId,
+      expect.any(String),
+      null,
+      'confirmed',
+      ORIGINAL_BOOKING.id
+    );
+  });
+
+  test('handleAdminRescheduleExecute on success calls linkRescheduledBooking and never calls restoreCredit', async () => {
+    const billingQueries = require('../src/billing/queries');
+    billingQueries.findMembershipByBooking.mockResolvedValue(42);
+
+    await handleAdminRescheduleExecute('123', mockBusiness, 100, 55);
+
+    expect(billingQueries.linkRescheduledBooking).toHaveBeenCalledWith(42, 999);
+    expect(billingQueries.restoreCredit).not.toHaveBeenCalled();
+  });
+
+  test('handleAdminRescheduleExecute on success calls updateBookingStatusIfActive for the original booking and releaseSessionCapacity when sessionInstanceId is set', async () => {
+    const queries = require('../src/database/queries');
+    const sessionManager = require('../src/session/manager');
+
+    await handleAdminRescheduleExecute('123', mockBusiness, 100, 55);
+
+    expect(queries.updateBookingStatusIfActive).toHaveBeenCalledWith(mockBusiness.id, 100, 'cancelled');
+    expect(sessionManager.releaseSessionCapacity).toHaveBeenCalledTimes(1);
+    expect(sessionManager.releaseSessionCapacity).toHaveBeenCalledWith(SUPERSEDED_BOOKING.sessionInstanceId);
+  });
+
+  test('handleAdminRescheduleExecute notifies the client via botTokenStore.run + sendTelegramMessage with the new session date/time', async () => {
+    const telegramClient = require('../src/telegram/client');
+
+    await handleAdminRescheduleExecute('123', mockBusiness, 100, 55);
+
+    expect(telegramClient.botTokenStore.run).toHaveBeenCalledWith(mockBusiness.botToken, expect.any(Function));
+    const msgCalls = (telegramClient.sendTelegramMessage as jest.Mock).mock.calls;
+    expect(
+      msgCalls.some(
+        (c: [string, string]) =>
+          c[0] === ORIGINAL_BOOKING.clientPhone && c[1].includes(NEW_SESSION.sessionDate) && c[1].includes(NEW_SESSION.sessionTime)
+      )
+    ).toBe(true);
+  });
+
+  test('handleAdminRescheduleExecute, when bookSessionInstance resolves "full", sends a failure message and never calls updateBookingStatusIfActive or releaseSessionCapacity', async () => {
+    const sessionManager = require('../src/session/manager');
+    sessionManager.bookSessionInstance.mockResolvedValue({ status: 'full' });
+
+    const queries = require('../src/database/queries');
+    const telegramClient = require('../src/telegram/client');
+
+    await handleAdminRescheduleExecute('123', mockBusiness, 100, 55);
+
+    expect(queries.updateBookingStatusIfActive).not.toHaveBeenCalled();
+    expect(sessionManager.releaseSessionCapacity).not.toHaveBeenCalled();
+
+    const kbCalls = (telegramClient.sendTelegramMessageWithKeyboard as jest.Mock).mock.calls;
+    expect(kbCalls.some((c: [string, string]) => c[1].includes('πλήρες'))).toBe(true);
+  });
+
+  test('handleAdminRescheduleExecute, when updateBookingStatusIfActive resolves null for the supersede step, never calls releaseSessionCapacity a second time', async () => {
+    const queries = require('../src/database/queries');
+    queries.updateBookingStatusIfActive.mockResolvedValue(null);
+
+    const sessionManager = require('../src/session/manager');
+
+    await handleAdminRescheduleExecute('123', mockBusiness, 100, 55);
+
+    expect(sessionManager.releaseSessionCapacity).not.toHaveBeenCalled();
   });
 });
 
