@@ -241,6 +241,24 @@ export async function editTelegramMessageReplyMarkup(
   logger.debug({ chatId, messageId }, 'Cleared inline keyboard');
 }
 
+/**
+ * Quick task 261205-hqn: returns Telegram's Chat object for a private chat
+ * with a user who has previously interacted with the bot (Telegram's
+ * documented getChat behavior). Used by scripts/backfill-client-names.ts to
+ * re-derive a client's current first_name/last_name/username outside the
+ * normal webhook message flow. Goes through callTelegramApi (not
+ * callTelegramApiDirect) — every caller already has a business row, and
+ * therefore a botTokenStore context, available.
+ */
+export async function getChat(
+  chatId: string
+): Promise<{ id: number; first_name?: string; last_name?: string; username?: string }> {
+  return callTelegramApi<{ id: number; first_name?: string; last_name?: string; username?: string }>(
+    'getChat',
+    { chat_id: chatId }
+  );
+}
+
 // --- Platform Bot Helpers (Plan 05-02) ---
 // These functions call the Telegram API with an EXPLICIT bot token parameter,
 // bypassing botTokenStore entirely. Used for out-of-band registration calls

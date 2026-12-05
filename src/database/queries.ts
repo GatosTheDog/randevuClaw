@@ -1156,3 +1156,21 @@ export async function deleteClientBusinessRelationship(
     .returning({ id: clientBusinessRelationships.id });
   return rows.length > 0;
 }
+
+/**
+ * Quick task 261205-hqn: scoped single-column UPDATE used by
+ * scripts/backfill-client-names.ts. The businessId condition in the WHERE
+ * clause is an ownership guard mirroring deleteClientBusinessRelationship's
+ * own (relId, businessId) pattern — a relId belonging to a different
+ * business silently matches zero rows rather than throwing.
+ */
+export async function updateClientRelationshipName(
+  businessId: number,
+  relId: number,
+  clientName: string
+): Promise<void> {
+  await getConn()
+    .update(clientBusinessRelationships)
+    .set({ clientName })
+    .where(and(eq(clientBusinessRelationships.id, relId), eq(clientBusinessRelationships.businessId, businessId)));
+}
