@@ -1388,15 +1388,14 @@ export async function handleNotifyExpiringExecute(chatId: string, business: Busi
  * (remaining sessions + expiry date next to each name) — reuses the same
  * batched getActiveMembershipsForBusiness lookup as showClientsList.
  */
-export async function showNotifyClientList(chatId: string, business: Business): Promise<void> {
+export async function showNotifyClientList(chatId: string, business: Business, page = 1): Promise<void> {
   const backButton = { text: BACK_MENU_LABELS.ADMIN, callback_data: 'menu:root' };
   const clients = await getAllClientsForBusiness(business.id);
   const membershipsByPhone = await getActiveMembershipsForBusiness(business.id);
 
   const withMembership = clients.filter((c) => membershipsByPhone.has(c.senderPhone));
-  const capped = withMembership.slice(0, 20);
 
-  if (capped.length === 0) {
+  if (withMembership.length === 0) {
     await sendTelegramMessageWithKeyboard(
       chatId,
       'Δεν υπάρχουν πελάτες με ενεργή συνδρομή.',
@@ -1405,7 +1404,9 @@ export async function showNotifyClientList(chatId: string, business: Business): 
     return;
   }
 
-  const keyboard: InlineKeyboard = capped.map((client) => {
+  const { pageItems, page: clampedPage, totalPages, startIndex } = paginateClientList(withMembership, page);
+
+  const keyboard: InlineKeyboard = pageItems.map((client) => {
     const membership = membershipsByPhone.get(client.senderPhone)!;
     const sessionsText =
       membership.sessionsRemaining !== null ? `${membership.sessionsRemaining} μαθήματα` : 'απεριόριστα';
@@ -1418,10 +1419,13 @@ export async function showNotifyClientList(chatId: string, business: Business): 
       },
     ];
   });
+
+  const navRow = buildPageNavRow('notify:select_page', clampedPage, totalPages);
+  if (navRow) keyboard.push(navRow);
+
   keyboard.push([backButton]);
 
-  const headerText =
-    `Επίλεξε πελάτη (${capped.length}${withMembership.length > 20 ? ` από ${withMembership.length}` : ''}):`;
+  const headerText = `Επίλεξε πελάτη (${startIndex + 1}-${startIndex + pageItems.length} από ${withMembership.length}):`;
 
   await sendTelegramMessageWithKeyboard(chatId, headerText, keyboard);
 }
@@ -1741,6 +1745,11 @@ export async function handleMenuCallback(
     case menuAction === 'notify:select':
       await showNotifyClientList(chatId, business);
       break;
+
+    case menuAction === 'notify:select_page': {
+      await showNotifyClientList(chatId, business, result.id ?? 1);
+      break;
+    }
 
     case menuAction === 'notify:client_confirm': {
       if (result.id === undefined) {
