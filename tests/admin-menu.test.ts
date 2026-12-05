@@ -34,8 +34,12 @@ import {
   showNotifyClientList,
   showNotifyClientConfirm,
   handleNotifyClientExecute,
+  showClientBookingsList,
+  showAdminBookingCancelConfirm,
+  handleAdminBookingCancelExecute,
 } from '../src/telegram/handlers/admin-menu';
-import { Business } from '../src/database/queries';
+import { Business, Booking } from '../src/database/queries';
+import { BACK_MENU_LABELS } from '../src/utils/greek-messages';
 
 // ---------------------------------------------------------------------------
 // Mock all external modules — no real DB or Telegram API calls
@@ -643,6 +647,237 @@ describe('handleClassCancelExecute — cascade-cancel wiring (CLSS-07)', () => {
     const messageTexts = sendCalls.map((c: [string, string]) => c[1]);
     expect(messageTexts.some((t: string) => t.includes('δεν υπήρχαν κρατήσεις'))).toBe(true);
     expect(messageTexts.some((t: string) => t.includes('ειδοποιήθησαν'))).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// TEST GROUP 6: Κρατήσεις list + admin cancel flow (quick 261205-fei)
+// ---------------------------------------------------------------------------
+
+describe('TEST GROUP 6: Κρατήσεις list + admin cancel flow', () => {
+  const BOOKING_FIXTURE: Booking = {
+    id: 100,
+    businessId: mockBusiness.id,
+    clientPhone: '30111222333',
+    serviceId: 7,
+    sessionInstanceId: null,
+    calendarDate: '2026-08-01',
+    calendarTime: '10:00',
+    bookingStatus: 'confirmed',
+    requestId: 'req-100',
+    ownerTelegramMessageId: null,
+    rescheduledFromBookingId: null,
+    rebookGroupId: null,
+    calendarSyncStatus: 'pending',
+    googleCalendarEventId: null,
+    calendarSyncRetryCount: 0,
+    reminder24hSentAt: null,
+    reminder1hSentAt: null,
+    createdAt: new Date(),
+    expiresAt: null,
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+
+    const telegramClient = require('../src/telegram/client');
+    telegramClient.sendTelegramMessage.mockResolvedValue({ messageId: 1 });
+    telegramClient.sendTelegramMessageWithKeyboard.mockResolvedValue({ messageId: 2 });
+    telegramClient.botTokenStore.run.mockImplementation(async (_token: string, fn: () => Promise<void>) => fn());
+
+    const queries = require('../src/database/queries');
+    queries.findClientBusinessRelationshipById.mockResolvedValue({
+      id: 42,
+      businessId: mockBusiness.id,
+      senderPhone: '30111222333',
+      clientName: 'Maria',
+      consentGiven: true,
+      consentTimestamp: new Date(),
+      createdAt: new Date(),
+    });
+    queries.listClientBookings.mockResolvedValue([]);
+    queries.findBookingById.mockResolvedValue({ ...BOOKING_FIXTURE });
+    queries.updateBookingStatusIfActive.mockResolvedValue({ ...BOOKING_FIXTURE });
+    queries.findServiceById.mockResolvedValue({
+      id: 7,
+      businessId: mockBusiness.id,
+      name: 'Pilates',
+      durationMin: 60,
+      price: 6000,
+      createdAt: new Date(),
+    });
+
+    const billingQueries = require('../src/billing/queries');
+    billingQueries.findMembershipByBooking.mockResolvedValue(null);
+    billingQueries.restoreCredit.mockResolvedValue(undefined);
+
+    const sessionManager = require('../src/session/manager');
+    sessionManager.releaseSessionCapacity.mockResolvedValue(undefined);
+
+    const calendarSync = require('../src/calendar/sync');
+    calendarSync.deleteBookingFromCalendar.mockResolvedValue(true);
+  });
+
+  test('showClientBookingsList sends "Ο πελάτης δεν βρέθηκε." when the relationship businessId does not match, and never calls listClientBookings', async () => {
+    const queries = require('../src/database/queries');
+    queries.findClientBusinessRelationshipById.mockResolvedValue({
+      id: 42,
+      businessId: 999,
+      senderPhone: '30111222333',
+      clientName: 'Maria',
+      consentGiven: true,
+      consentTimestamp: new Date(),
+      createdAt: new Date(),
+    });
+
+    const telegramClient = require('../src/telegram/client');
+    await showClientBookingsList('123', mockBusiness, 42);
+
+    const msgCalls = (telegramClient.sendTelegramMessage as jest.Mock).mock.calls;
+    expect(msgCalls.some((c: [string, string]) => c[1] === 'Ο πελάτης δεν βρέθηκε.')).toBe(true);
+    expect(queries.listClientBookings).not.toHaveBeenCalled();
+  });
+
+  test('showClientBookingsList with zero active bookings sends the "δεν έχει ενεργές κρατήσεις" message with only a back button', async () => {
+    const queries = require('../src/database/queries');
+    queries.listClientBookings.mockResolvedValue([]);
+
+    const telegramClient = require('../src/telegram/client');
+    await showClientBookingsList('123', mockBusiness, 42);
+
+    const kbCalls = (telegramClient.sendTelegramMessageWithKeyboard as jest.Mock).mock.calls;
+    expect(kbCalls.length).toBe(1);
+    expect(kbCalls[0][1]).toContain('δεν έχει ενεργές κρατήσεις');
+    expect(kbCalls[0][2]).toEqual([[{ text: BACK_MENU_LABELS.ADMIN, callback_data: 'menu:clients:balance:42' }]]);
+  });
+
+  test('showClientBookingsList with bookings renders one Ακύρωση+Αλλαγή button pair per booking and a final back row, capped at 10', async () => {
+    const queries = require('../src/database/queries');
+    const manyBookings = Array.from({ length: 12 }, (_, i) => ({
+      ...BOOKING_FIXTURE,
+      id: 200 + i,
+      calendarDate: '2026-08-0' + ((i % 9) + 1),
+    }));
+    queries.listClientBookings.mockResolvedValue(manyBookings);
+
+    const telegramClient = require('../src/telegram/client');
+    await showClientBookingsList('123', mockBusiness, 42);
+
+    const kbCalls = (telegramClient.sendTelegramMessageWithKeyboard as jest.Mock).mock.calls;
+    expect(kbCalls.length).toBe(1);
+    const keyboard = kbCalls[0][2];
+    // 10 booking rows (capped) + 1 back row
+    expect(keyboard.length).toBe(11);
+    for (let i = 0; i < 10; i++) {
+      expect(keyboard[i]).toEqual([
+        { text: `Ακύρωση ${i + 1}`, callback_data: `menu:clients:bk_cancel_confirm:${200 + i}` },
+        { text: `Αλλαγή ${i + 1}`, callback_data: `menu:clients:bk_resch_date:${200 + i}` },
+      ]);
+    }
+    expect(keyboard[10]).toEqual([{ text: BACK_MENU_LABELS.ADMIN, callback_data: 'menu:clients:balance:42' }]);
+  });
+
+  test('the Κρατήσεις button (menu:clients:bookings:<relId>) is present in showClientBalance keyboard both with and without a membership', async () => {
+    const queries = require('../src/database/queries');
+    const billingQueries = require('../src/billing/queries');
+    const telegramClient = require('../src/telegram/client');
+
+    billingQueries.getClientActiveMembership.mockResolvedValue({
+      packageName: 'Pilates 10',
+      sessionsRemaining: 5,
+      expiresAt: new Date('2026-09-01'),
+      isUnlimited: false,
+    });
+    await showClientBalance('123', mockBusiness, 42);
+    let keyboard = (telegramClient.sendTelegramMessageWithKeyboard as jest.Mock).mock.calls[0][2];
+    expect(keyboard.flat()).toContainEqual({ text: 'Κρατήσεις', callback_data: 'menu:clients:bookings:42' });
+
+    jest.clearAllMocks();
+    telegramClient.sendTelegramMessageWithKeyboard.mockResolvedValue({ messageId: 2 });
+    queries.findClientBusinessRelationshipById.mockResolvedValue({
+      id: 42,
+      businessId: mockBusiness.id,
+      senderPhone: '30111222333',
+      clientName: 'Maria',
+      consentGiven: true,
+      consentTimestamp: new Date(),
+      createdAt: new Date(),
+    });
+    billingQueries.getClientActiveMembership.mockResolvedValue(null);
+    await showClientBalance('123', mockBusiness, 42);
+    keyboard = (telegramClient.sendTelegramMessageWithKeyboard as jest.Mock).mock.calls[0][2];
+    expect(keyboard.flat()).toContainEqual({ text: 'Κρατήσεις', callback_data: 'menu:clients:bookings:42' });
+  });
+
+  test('handleAdminBookingCancelExecute on a fixed_sessions booking (sessionInstanceId set) calls releaseSessionCapacity with that id exactly once', async () => {
+    const queries = require('../src/database/queries');
+    queries.updateBookingStatusIfActive.mockResolvedValue({ ...BOOKING_FIXTURE, sessionInstanceId: 55 });
+
+    const sessionManager = require('../src/session/manager');
+    await handleAdminBookingCancelExecute('123', mockBusiness, 100);
+
+    expect(sessionManager.releaseSessionCapacity).toHaveBeenCalledTimes(1);
+    expect(sessionManager.releaseSessionCapacity).toHaveBeenCalledWith(55);
+  });
+
+  test('handleAdminBookingCancelExecute on an open-slot booking (sessionInstanceId null) never calls releaseSessionCapacity', async () => {
+    const queries = require('../src/database/queries');
+    queries.updateBookingStatusIfActive.mockResolvedValue({ ...BOOKING_FIXTURE, sessionInstanceId: null });
+
+    const sessionManager = require('../src/session/manager');
+    await handleAdminBookingCancelExecute('123', mockBusiness, 100);
+
+    expect(sessionManager.releaseSessionCapacity).not.toHaveBeenCalled();
+  });
+
+  test('handleAdminBookingCancelExecute calls restoreCredit when findMembershipByBooking resolves a membership id, and skips it when null', async () => {
+    const billingQueries = require('../src/billing/queries');
+    billingQueries.findMembershipByBooking.mockResolvedValue(77);
+
+    await handleAdminBookingCancelExecute('123', mockBusiness, 100);
+
+    expect(billingQueries.restoreCredit).toHaveBeenCalledWith(77, 100, 'booking:100:credit');
+
+    jest.clearAllMocks();
+    const queries = require('../src/database/queries');
+    queries.updateBookingStatusIfActive.mockResolvedValue({ ...BOOKING_FIXTURE });
+    billingQueries.findMembershipByBooking.mockResolvedValue(null);
+
+    await handleAdminBookingCancelExecute('123', mockBusiness, 100);
+    expect(billingQueries.restoreCredit).not.toHaveBeenCalled();
+  });
+
+  test('handleAdminBookingCancelExecute notifies the client via botTokenStore.run + sendTelegramMessage using the business own botToken', async () => {
+    const telegramClient = require('../src/telegram/client');
+
+    await handleAdminBookingCancelExecute('123', mockBusiness, 100);
+
+    expect(telegramClient.botTokenStore.run).toHaveBeenCalledWith(mockBusiness.botToken, expect.any(Function));
+    const msgCalls = (telegramClient.sendTelegramMessage as jest.Mock).mock.calls;
+    expect(
+      msgCalls.some(
+        (c: [string, string]) => c[0] === BOOKING_FIXTURE.clientPhone && c[1].includes('ακυρώθηκε')
+      )
+    ).toBe(true);
+  });
+
+  test('handleAdminBookingCancelExecute sends a generic "δεν βρέθηκε ή έχει ήδη ακυρωθεί" message and performs no side effects when updateBookingStatusIfActive resolves null', async () => {
+    const queries = require('../src/database/queries');
+    queries.updateBookingStatusIfActive.mockResolvedValue(null);
+
+    const sessionManager = require('../src/session/manager');
+    const billingQueries = require('../src/billing/queries');
+    const calendarSync = require('../src/calendar/sync');
+    const telegramClient = require('../src/telegram/client');
+
+    await handleAdminBookingCancelExecute('123', mockBusiness, 100);
+
+    expect(sessionManager.releaseSessionCapacity).not.toHaveBeenCalled();
+    expect(billingQueries.restoreCredit).not.toHaveBeenCalled();
+    expect(calendarSync.deleteBookingFromCalendar).not.toHaveBeenCalled();
+
+    const kbCalls = (telegramClient.sendTelegramMessageWithKeyboard as jest.Mock).mock.calls;
+    expect(kbCalls.some((c: [string, string]) => c[1].includes('δεν βρέθηκε ή έχει ήδη ακυρωθεί'))).toBe(true);
   });
 });
 
