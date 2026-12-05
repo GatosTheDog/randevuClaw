@@ -105,7 +105,7 @@ See: `.planning/milestones/v1.6-ROADMAP.md`
 - [ ] **Phase 28: Admin Menu Discoverability** - Payment recording, setup editing, and escalation reply are all reachable from `/menu`; dead decorative buttons removed
 - [ ] **Phase 29: Booking & List Clarity** - Slots, cancel prompts, and booking lists show accurate, contextual information instead of raw IDs or stale bookable slots
 - [ ] **Phase 30: Client Identification & Menu Reliability** - Owner tools accept client names instead of raw Telegram IDs; persistent menu button reliability investigated and fixed/documented
-- [ ] **Phase 31: Inbound Google Calendar Sync** - Owner deletes and time moves made in Google Calendar flow back into the DB, validated, with revert-on-invalid
+- [ ] **Phase 32: Inbound Google Calendar Sync** - Owner deletes and time moves made in Google Calendar flow back into the DB, validated, with revert-on-invalid
 
 #### Phase 25.1: Google Calendar for Client & Admin Bookings (INSERTED)
 
@@ -222,7 +222,7 @@ Plans:
 
 **Plans**: TBD
 
-#### Phase 31: Inbound Google Calendar Sync
+#### Phase 32: Inbound Google Calendar Sync
 
 **Goal**: Owner-initiated deletes and time moves made directly in Google Calendar become the source of truth for the booking — validated, with the client notified, and automatically reverted when the edit is illegal.
 **Depends on**: Phase 25.1 (owner Google Calendar sync + OAuth) — complete. Reuses its OAuth tokens and `getCalendarClientForBusiness`; the existing `calendar.events` scope already covers `events.list`, so no re-consent and no new Google Cloud setup.
@@ -274,7 +274,7 @@ Plans:
 | 28. Admin Menu Discoverability | v1.7 | 0/TBD | Not started | - |
 | 29. Booking & List Clarity | v1.7 | 0/TBD | Not started | - |
 | 30. Client Identification & Menu Reliability | v1.7 | 0/TBD | Not started | - |
-| 31. Inbound Google Calendar Sync | v1.7 | 0/TBD | Not started | - |
+| 32. Inbound Google Calendar Sync | v1.7 | 0/TBD | Not started | - |
 
 ## Backlog
 
