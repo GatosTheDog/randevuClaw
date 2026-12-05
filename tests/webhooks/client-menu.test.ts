@@ -2270,6 +2270,41 @@ describe('Suite G: client consent gate', () => {
     );
     expect(mockedShowBookDateList).not.toHaveBeenCalled();
   });
+
+  // Regression coverage (261205-k13, R4): proves the Telegram send
+  // (showClientRootMenu) in the /start branch runs with no open transaction,
+  // and that markTelegramUpdateProcessed runs strictly after it (its own
+  // trailing short transaction), not wrapping it.
+  it('261205-k13: /start → showClientRootMenu runs with no transaction open', async () => {
+    let txOpen = false;
+    mockedWithBusinessContext.mockImplementation(async (_id, fn) => {
+      txOpen = true;
+      try {
+        return await fn();
+      } finally {
+        txOpen = false;
+      }
+    });
+    mockedShowClientRootMenu.mockImplementation(async () => {
+      expect(txOpen).toBe(false);
+    });
+
+    const res = await postToWebhook(makeMessageUpdate(25, CLIENT_TELEGRAM_ID, '/start'));
+
+    expect(res.status).toBe(200);
+    expect(mockedShowClientRootMenu).toHaveBeenCalledTimes(1);
+  });
+
+  it('261205-k13: /start → markTelegramUpdateProcessed is called exactly once, strictly after showClientRootMenu', async () => {
+    const res = await postToWebhook(makeMessageUpdate(26, CLIENT_TELEGRAM_ID, '/start'));
+
+    expect(res.status).toBe(200);
+    expect(mockedShowClientRootMenu).toHaveBeenCalledTimes(1);
+    expect(mockedMarkTelegramUpdateProcessed).toHaveBeenCalledTimes(1);
+    const showClientRootMenuOrder = mockedShowClientRootMenu.mock.invocationCallOrder[0];
+    const markProcessedOrder = mockedMarkTelegramUpdateProcessed.mock.invocationCallOrder[0];
+    expect(markProcessedOrder).toBeGreaterThan(showClientRootMenuOrder);
+  });
 });
 
 // ---------------------------------------------------------------------------

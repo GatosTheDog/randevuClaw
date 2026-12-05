@@ -161,4 +161,56 @@ describe('routeConversationMessage', () => {
     await routeConversationMessage(BUSINESS, 'tg123', 'msg', makeChannel());
     expect(mockedAiBookingAgent).toHaveBeenCalledWith(expect.any(String), BUSINESS, 'tg123', null);
   });
+
+  // Regression coverage (261205-k13, R4): proves Gemini/Telegram calls run
+  // with no open transaction, and that a Telegram failure does not roll back
+  // DB work that already committed.
+  it('Test 5 (261205-k13): aiBookingAgent and channel.sendMessage are both invoked with no transaction open', async () => {
+    let txOpen = false;
+    mockedWithBusinessContext.mockImplementation(async (_id, cb) => {
+      txOpen = true;
+      try {
+        return await cb();
+      } finally {
+        txOpen = false;
+      }
+    });
+    mockedAiBookingAgent.mockImplementation(async () => {
+      expect(txOpen).toBe(false);
+      return { text: 'Εντάξει!', interactionId: 'int9', requestId: 'req9', toolCalls: [] };
+    });
+    const channel = makeChannel();
+    channel.sendMessage.mockImplementation(async () => {
+      expect(txOpen).toBe(false);
+      return { messageId: 1 };
+    });
+
+    await routeConversationMessage(BUSINESS, 'tg123', 'θέλω ραντεβού αύριο', channel);
+
+    expect(mockedAiBookingAgent).toHaveBeenCalledTimes(1);
+    expect(channel.sendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('Test 6 (261205-k13): a channel.sendMessage failure does not roll back the already-committed insertConversationTurn write', async () => {
+    const channel = makeChannel();
+    const sendError = new Error('Telegram API error: query is too old');
+    channel.sendMessage.mockRejectedValue(sendError);
+
+    await expect(
+      routeConversationMessage(BUSINESS, 'tg123', 'θέλω ραντεβού αύριο', channel)
+    ).rejects.toThrow(sendError);
+
+    expect(mockedInsertConversationTurn).toHaveBeenCalledTimes(1);
+
+    // withBusinessContext is invoked twice in the happy-consent flow: once
+    // wrapping the pre-AI consent/history read, once wrapping the post-AI
+    // insertConversationTurn write. The second invocation's call order must
+    // be strictly before channel.sendMessage's call order — proving the
+    // conversation-turn write already committed before the Telegram send
+    // (which rejected) was even attempted.
+    expect(mockedWithBusinessContext.mock.invocationCallOrder).toHaveLength(2);
+    const secondWithBusinessContextOrder = mockedWithBusinessContext.mock.invocationCallOrder[1];
+    const sendMessageOrder = channel.sendMessage.mock.invocationCallOrder[0];
+    expect(secondWithBusinessContextOrder).toBeLessThan(sendMessageOrder);
+  });
 });

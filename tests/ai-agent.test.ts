@@ -377,6 +377,43 @@ describe('aiBookingAgent', () => {
     expect(contexts[1].idempotencyKey).toBe(`${contexts[1].requestId}:call2`);
   });
 
+  it('Test 13 (261205-k13): each executeTool call is wrapped in its own withBusinessContext, not one shared call for the whole turn', async () => {
+    mockCreate.mockResolvedValueOnce({
+      id: 'int1',
+      steps: [
+        { type: 'function_call', name: 'check_availability', arguments: { business_id: 1 }, id: 'call1' },
+      ],
+    });
+    mockedExecuteTool.mockResolvedValueOnce({});
+    mockCreate.mockResolvedValueOnce({
+      id: 'int2',
+      steps: [
+        { type: 'function_call', name: 'book_appointment', arguments: { business_id: 1 }, id: 'call2' },
+      ],
+    });
+    mockedExecuteTool.mockResolvedValueOnce({});
+    mockCreate.mockResolvedValueOnce({ id: 'int3', steps: [], output_text: 'ok' });
+
+    const callTimings: Array<{ start: number; end: number }> = [];
+    mockedWithBusinessContext.mockImplementation(async (_businessId, callback) => {
+      const start = Date.now();
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      const result = await callback();
+      callTimings.push({ start, end: Date.now() });
+      return result;
+    });
+
+    await aiBookingAgent('θέλω pilates', BUSINESS, 'c1', null);
+
+    expect(mockedWithBusinessContext.mock.calls).toHaveLength(2);
+    expect(mockedWithBusinessContext.mock.calls[0][0]).toBe(BUSINESS.id);
+    expect(mockedWithBusinessContext.mock.calls[1][0]).toBe(BUSINESS.id);
+    // Two separate short transactions, not one nested pair: the second call's
+    // start must not precede the first call's end.
+    expect(callTimings).toHaveLength(2);
+    expect(callTimings[1].start).toBeGreaterThanOrEqual(callTimings[0].end);
+  });
+
   it('Test 8: system prompt is grounded in the business name and at least one real service name', async () => {
     mockCreate.mockResolvedValueOnce({ id: 'int1', steps: [], output_text: 'ok' });
 

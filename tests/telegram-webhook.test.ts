@@ -604,6 +604,28 @@ describe('POST /webhooks/telegram/:webhookId — callback_query owner approval (
     expect(ackOrder).toBeLessThan(updateOrder);
   });
 
+  it('261205-k13: answerCallbackQuery for a non-AI callback_query fires before the handleCallbackQuery-wrapping withBusinessContext opens', async () => {
+    mockedFindBookingByIdUnscoped.mockResolvedValue(PENDING_BOOKING);
+    mockedFindBusinessById.mockResolvedValue(OWNER_BUSINESS);
+    mockedUpdateBookingStatusIfPending.mockResolvedValue({
+      ...PENDING_BOOKING,
+      bookingStatus: 'confirmed',
+    });
+
+    const res = await postWebhook('test-webhook-id-1', makeCallbackQueryUpdate(104, 'owner1', 'approve_42'));
+
+    expect(res.status).toBe(200);
+    // invocationCallOrder[0] is the earlier dedup-insert transaction that
+    // always runs before any callback_query routing; [1] is the
+    // handleCallbackQuery-wrapping transaction. answerCallbackQuery must fire
+    // strictly before that second invocation opens — proving it no longer
+    // runs as the first statement inside it (moved to the caller, 261205-k13).
+    expect(mockedWithBusinessContext.mock.invocationCallOrder.length).toBeGreaterThanOrEqual(2);
+    const ackOrder = mockedAnswerCallbackQuery.mock.invocationCallOrder[0];
+    const secondWithBusinessContextOrder = mockedWithBusinessContext.mock.invocationCallOrder[1];
+    expect(ackOrder).toBeLessThan(secondWithBusinessContextOrder);
+  });
+
   it('Test 6: rejects a pending booking — declines, notifies client, clears buttons, no cascade', async () => {
     mockedFindBookingByIdUnscoped.mockResolvedValue(PENDING_BOOKING);
     mockedFindBusinessById.mockResolvedValue(OWNER_BUSINESS);
