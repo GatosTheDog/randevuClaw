@@ -20,7 +20,8 @@
     "db:verify-25-1": "ts-node scripts/verify-schema-25-1.ts",
     "setup-calendar": "ts-node scripts/setup-google-calendar.ts",
     "create-business": "ts-node scripts/create-business.ts",
-    "backfill-client-names": "ts-node scripts/backfill-client-names.ts"
+    "backfill-client-names": "ts-node scripts/backfill-client-names.ts",
+    "refresh-calendar-titles": "ts-node scripts/refresh-calendar-titles.ts"
   },
   "dependencies": {
     "@google/genai": "^2.10.0",

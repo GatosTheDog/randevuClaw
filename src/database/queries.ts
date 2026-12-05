@@ -907,6 +907,32 @@ export async function listClientBookings(
 }
 
 /**
+ * Quick task 261205-i3x (Feature B): returns every confirmed, future-or-today
+ * booking that already carries a Google Calendar event id, scoped to
+ * businessId. Feeds scripts/refresh-calendar-titles.ts, which iterates
+ * businesses the same way scripts/backfill-client-names.ts does and re-syncs
+ * each returned booking's event title through the existing
+ * syncBookingToCalendar path.
+ */
+export async function findConfirmedBookingsWithCalendarEvent(
+  businessId: number,
+  fromDateIso: string
+): Promise<Booking[]> {
+  return getConn()
+    .select()
+    .from(bookings)
+    .where(
+      and(
+        eq(bookings.businessId, businessId),
+        eq(bookings.bookingStatus, 'confirmed'),
+        gte(bookings.calendarDate, fromDateIso),
+        isNotNull(bookings.googleCalendarEventId)
+      )
+    )
+    .orderBy(bookings.calendarDate, bookings.calendarTime);
+}
+
+/**
  * Quick task 261102-az0 (R1/R3): returns (calendarDate, calendarTime,
  * serviceId) for a client's confirmed bookings within an inclusive date
  * range. Feeds deriveWeeklyPattern (src/session/rebook-recurring.ts), which
