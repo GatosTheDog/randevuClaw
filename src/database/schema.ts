@@ -104,7 +104,10 @@ export const clientBusinessRelationships = pgTable(
     // Phase 7 (D-04 — nullable: table is non-empty; captured from Telegram
     // from.first_name on each message and upserted to reflect the latest
     // display name. Used in the payment flow UI to show client display names
-    // in inline keyboard buttons).
+    // in inline keyboard buttons). Quick 261205-fei: now a combined
+    // "first_name + last_name" display string when Telegram supplies a
+    // surname (still first_name-only, or @username, or null otherwise) —
+    // comment-only change, column type unchanged.
     clientName: text('client_name'),
     // Phase 27 (COMP-01/COMP-02, D-01/D-04): repurposed from implied-consent
     // (default true) to explicit-opt-in-required (default false). A fresh

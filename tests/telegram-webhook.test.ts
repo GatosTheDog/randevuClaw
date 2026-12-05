@@ -12,7 +12,7 @@ import * as registryModule from '../src/telegram/registry';
 import * as billingQueries from '../src/billing/queries';
 import * as aiOwnerAgentModule from '../src/onboarding/ai-owner-agent';
 import * as sessionManager from '../src/session/manager';
-import { parseCallbackData } from '../src/webhooks/telegram';
+import { parseCallbackData, buildClientDisplayName } from '../src/webhooks/telegram';
 import { pendingReplies } from '../src/telegram/handlers/pending-reply';
 import { BACK_MENU_LABELS } from '../src/utils/greek-messages';
 
@@ -425,6 +425,36 @@ describe('parseCallbackData', () => {
   });
 });
 
+describe('buildClientDisplayName (D-04/D-07, quick 261205-fei)', () => {
+  test('returns "First Last" when both first_name and last_name are present and non-blank', () => {
+    expect(buildClientDisplayName({ id: 1, first_name: 'Maria', last_name: 'Papadopoulou' })).toBe(
+      'Maria Papadopoulou'
+    );
+  });
+
+  test('returns just the first name when last_name is absent', () => {
+    expect(buildClientDisplayName({ id: 1, first_name: 'Maria' })).toBe('Maria');
+  });
+
+  test('returns just the first name when last_name is blank/whitespace-only (no trailing space)', () => {
+    expect(buildClientDisplayName({ id: 1, first_name: 'Maria', last_name: '   ' })).toBe('Maria');
+  });
+
+  test('returns "@username" when first_name is absent but username is present', () => {
+    expect(buildClientDisplayName({ id: 1, username: 'maria_p' })).toBe('@maria_p');
+  });
+
+  test('returns undefined when first_name, last_name, and username are all absent (never the string "undefined")', () => {
+    expect(buildClientDisplayName({ id: 1 })).toBeUndefined();
+  });
+
+  test('never produces a trailing space when last_name is present but whitespace-only after trim', () => {
+    const result = buildClientDisplayName({ id: 1, first_name: 'Maria', last_name: '   ' });
+    expect(result).toBe('Maria');
+    expect(result).not.toBe('Maria ');
+  });
+});
+
 describe('POST /webhooks/telegram/:webhookId — otc: owner confirm/abort routing (CONF-01)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -480,6 +510,7 @@ describe('POST /webhooks/telegram/:webhookId — callback_query owner approval (
     requestId: 'req-42',
     ownerTelegramMessageId: 555,
     rescheduledFromBookingId: null,
+    rebookGroupId: null,
     calendarSyncStatus: 'pending',
     googleCalendarEventId: null,
     calendarSyncRetryCount: 0,

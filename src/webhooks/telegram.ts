@@ -65,12 +65,36 @@ import { pendingRenewalBatches } from '../scheduler/membership-expiry';
 import { bookSessionInstance, releaseSessionCapacity, findSessionInstanceById } from '../session/manager';
 import { BACK_MENU_LABELS } from '../utils/greek-messages';
 
-interface TelegramFrom {
+export interface TelegramFrom {
   id: number;
   /** Nullable: Telegram does not require users to set a first name. */
   first_name?: string;
+  /** Nullable: Telegram does not require users to set a last (sur)name either. */
+  last_name?: string;
   /** Optional Telegram @username (without the @); used as a name fallback (D-07). */
   username?: string;
+}
+
+/**
+ * D-04/D-07 combined-name builder (quick 261205-fei). Returns "First Last"
+ * when both first_name and last_name are present and non-blank; falls back to
+ * first_name alone, then '@username', then undefined — never the literal
+ * string "undefined" and never a trailing space. Exported specifically so it
+ * can be unit-tested directly without driving the full webhook/DB mock chain.
+ */
+export function buildClientDisplayName(from: TelegramFrom): string | undefined {
+  const firstName = from.first_name?.trim();
+  const lastName = from.last_name?.trim();
+  if (firstName && lastName) {
+    return `${firstName} ${lastName}`;
+  }
+  if (firstName) {
+    return firstName;
+  }
+  if (from.username) {
+    return '@' + from.username;
+  }
+  return undefined;
 }
 
 interface TelegramMessage {
@@ -1795,10 +1819,10 @@ export async function handleTelegramWebhookPost(req: Request, res: Response): Pr
             insertClientBusinessRelationship(
               business.id,
               senderTelegramId,
-              // D-07: name -> @username -> id chain for the owner's calendar title
+              // D-07/D-04 (quick 261205-fei): "First Last" -> first name ->
+              // @username -> id chain for the owner's calendar title
               // (formatClientLabel falls back to the Telegram id when both are missing).
-              update.message!.from.first_name ??
-                (update.message!.from.username ? '@' + update.message!.from.username : undefined)
+              buildClientDisplayName(update.message!.from)
             )
           );
         }

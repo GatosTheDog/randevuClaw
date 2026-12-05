@@ -98,7 +98,7 @@ export interface ClientBusinessRelationship {
   id: number;
   businessId: number;
   senderPhone: string;
-  /** Phase 7 (D-04): captured from Telegram from.first_name, upserted on every message. */
+  /** Phase 7 (D-04): captured from Telegram from.first_name, upserted on every message. Quick 261205-fei: combined "first_name + last_name" when Telegram supplies a surname. */
   clientName: string | null;
   consentGiven: boolean;
   consentTimestamp: Date;
