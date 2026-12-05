@@ -6,7 +6,7 @@ current_phase: 26
 current_phase_name: Confirmation & Approval Policy
 status: planning
 stopped_at: "Completed 261102-az0-PLAN.md (quick task: rebook last month's recurring slots)"
-last_updated: "2026-12-05T10:33:19.773Z"
+last_updated: "2026-12-05T12:13:03.599Z"
 last_activity: 2026-10-02
 last_activity_desc: Phase 25.1 complete, transitioned to Phase 26
 progress:
@@ -114,6 +114,7 @@ Last activity: 2026-10-02 — Phase 25.1 complete, transitioned to Phase 26
 | Phase 25.1 P05 | 20min | 2 tasks | 4 files |
 | Phase 25.1 P06 | 20min | 3 tasks | 8 files |
 | Phase quick P261102-az0 | 15min | 5 tasks | 9 files |
+| Phase 261205-jfc P1 | 10min | 3 tasks | 2 files |
 
 ## Accumulated Context
 
@@ -237,6 +238,7 @@ Recent decisions affecting current work:
 - [Phase ?]: Quick 261102-az0: approveSessionBooking/rejectSessionBooking extracted as message-free shared helpers so rbk: batched approval can aggregate into ONE owner message instead of looping sbk: per booking
 - [Phase ?]: Quick 261102-az0: setRebookGroupIdForBookings is called unconditionally for every rebook batch, including a 1-booking batch, so owner approval always goes through the rbk: group path
 - [Phase Quick 261205-h5r]: GOOGLE_CALENDAR_SCOPE imported (not re-typed) into the new /privacy page so it can never drift from the real OAuth scope
+- [Phase ?]: Quick 261205-jfc: Fresh message per page tap (not in-place edit) since editTelegramMessageReplyMarkup only touches reply_markup, never message text
 
 ### Pending Todos
 
@@ -264,6 +266,7 @@ Recent decisions affecting current work:
 | 261205-h5r | Public landing, privacy and terms pages for Google OAuth publishing | 2026-12-05 | 207ff05 | | [261205-h5r-public-landing-privacy-and-terms-pages-f](./quick/261205-h5r-public-landing-privacy-and-terms-pages-f/) |
 | 261205-hqn | Backfill existing client surnames from Telegram getChat (35 updated) | 2026-12-05 | 05fd458 | | [261205-hqn-backfill-existing-client-surnames-from-t](./quick/261205-hqn-backfill-existing-client-surnames-from-t/) |
 | 261205-i3x | Admin rename client + refresh calendar event titles | 2026-12-05 | 65a9a9d | | [261205-i3x-admin-rename-client-and-refresh-calendar](./quick/261205-i3x-admin-rename-client-and-refresh-calendar/) |
+| 261205-jfc | Paginate admin client lists beyond the 20-row cap | 2026-12-05 | a7a2dfd | | [261205-jfc-paginate-admin-client-lists-beyond-the-2](./quick/261205-jfc-paginate-admin-client-lists-beyond-the-2/) |
 
 ### Blockers/Concerns
 
@@ -347,7 +350,7 @@ Items acknowledged and deferred at v1.6 milestone close on 2026-07-28:
 
 ## Session Continuity
 
-Last session: 2026-12-05T10:32:56.520Z
+Last session: 2026-12-05T12:12:47.883Z
 Stopped at: Completed 261102-az0-PLAN.md (quick task: rebook last month's recurring slots)
 Resume file: None
 
