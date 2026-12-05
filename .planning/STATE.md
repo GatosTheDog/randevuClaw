@@ -262,6 +262,8 @@ Recent decisions affecting current work:
 | 261202-rvs | Increase DB connection-retry resilience for Neon cold-start connection drops | 2026-12-02 | b6830cc | | [261202-rvs-increase-db-connection-retry-resilience-](./quick/261202-rvs-increase-db-connection-retry-resilience-/) |
 | 261205-fei | Admin client surnames and full booking control (view cancel reschedule) | 2026-12-05 | ec882a5 | Verified | [261205-fei-admin-client-surnames-and-full-booking-c](./quick/261205-fei-admin-client-surnames-and-full-booking-c/) |
 | 261205-h5r | Public landing, privacy and terms pages for Google OAuth publishing | 2026-12-05 | 207ff05 | | [261205-h5r-public-landing-privacy-and-terms-pages-f](./quick/261205-h5r-public-landing-privacy-and-terms-pages-f/) |
+| 261205-hqn | Backfill existing client surnames from Telegram getChat (35 updated) | 2026-12-05 | 05fd458 | | [261205-hqn-backfill-existing-client-surnames-from-t](./quick/261205-hqn-backfill-existing-client-surnames-from-t/) |
+| 261205-i3x | Admin rename client + refresh calendar event titles | 2026-12-05 | 65a9a9d | | [261205-i3x-admin-rename-client-and-refresh-calendar](./quick/261205-i3x-admin-rename-client-and-refresh-calendar/) |
 
 ### Blockers/Concerns
 
