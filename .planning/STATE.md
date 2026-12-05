@@ -259,6 +259,7 @@ Recent decisions affecting current work:
 | 261008-p3x | Pick specific dates when booking repeats | 2026-10-08 | HEAD | | [261008-p3x-pick-specific-session-dates](./quick/261008-p3x-pick-specific-session-dates/) |
 | 261102-az0 | Rebook last month's recurring slots with one batched owner approval | 2026-11-02 | 7c60073 | Verified | [261102-az0-rebook-last-month-s-recurring-slots-with](./quick/261102-az0-rebook-last-month-s-recurring-slots-with/) |
 | 261202-rvs | Increase DB connection-retry resilience for Neon cold-start connection drops | 2026-12-02 | b6830cc | | [261202-rvs-increase-db-connection-retry-resilience-](./quick/261202-rvs-increase-db-connection-retry-resilience-/) |
+| 261205-fei | Admin client surnames and full booking control (view cancel reschedule) | 2026-12-05 | ec882a5 | Verified | [261205-fei-admin-client-surnames-and-full-booking-c](./quick/261205-fei-admin-client-surnames-and-full-booking-c/) |
 
 ### Blockers/Concerns
 
