@@ -20,6 +20,7 @@ jest.mock('../src/database/queries', () => ({
   ...jest.requireActual('../src/database/queries'),
   listServicesForBusiness: jest.fn(),
   listBusinessHours: jest.fn(),
+  withBusinessContext: jest.fn(),
 }));
 // Unified conversation memory: the pure helpers stay real, the three entry
 // points that would touch the DB are stubbed so these unit tests never open a
@@ -71,6 +72,7 @@ const mockedListServicesForBusiness = queries.listServicesForBusiness as jest.Mo
 const mockedListBusinessHours = queries.listBusinessHours as jest.MockedFunction<
   typeof queries.listBusinessHours
 >;
+const mockedWithBusinessContext = queries.withBusinessContext as jest.MockedFunction<typeof queries.withBusinessContext>;
 const mockedExecuteTool = functionExecutor.executeTool as jest.MockedFunction<
   typeof functionExecutor.executeTool
 >;
@@ -119,6 +121,7 @@ describe('aiBookingAgent', () => {
     jest.clearAllMocks();
     mockedListServicesForBusiness.mockResolvedValue(SERVICES);
     mockedListBusinessHours.mockResolvedValue(HOURS);
+    mockedWithBusinessContext.mockImplementation((_businessId, callback) => callback());
     mockedSendTelegramMessage.mockResolvedValue({ messageId: 1 });
     // Default: memory store unreachable -> agent behaves statelessly except for
     // the legacy conversation_turns chain id (exactly the pre-memory behaviour).

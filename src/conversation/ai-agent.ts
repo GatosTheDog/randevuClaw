@@ -1,7 +1,7 @@
 import { GoogleGenAI } from '@google/genai';
 import { randomUUID } from 'node:crypto';
 import { config } from '../config';
-import { listServicesForBusiness, listBusinessHours, Business, Service, BusinessHours } from '../database/queries';
+import { listServicesForBusiness, listBusinessHours, Business, Service, BusinessHours, withBusinessContext } from '../database/queries';
 import { executeTool } from './function-executor';
 import { logger } from '../utils/logger';
 import { botTokenStore, sendTelegramMessage } from '../telegram/client';
@@ -546,22 +546,33 @@ export async function aiBookingAgent(
       const idempotencyKey = `${requestId}:${call.id}`;
       const toolStartedAt = Date.now();
       logger.info({ requestId, businessId: business.id, tool: call.name }, 'aiBookingAgent: executeTool call');
-      const result = await executeTool(call.name, call.arguments, {
-        business: {
-          id: business.id,
-          name: business.name,
-          ownerTelegramId: business.ownerTelegramId,
-          enforcementPolicy: business.enforcementPolicy,
-          bookingMode: business.bookingMode,
-          allowMultiBooking: business.allowMultiBooking,
-          cancellationCutoffEnabled: business.cancellationCutoffEnabled,
-          cancellationCutoffHours: business.cancellationCutoffHours,
-          slotlessRequestsEnabled: business.slotlessRequestsEnabled,
-        },
-        clientPhone,
-        requestId,
-        idempotencyKey,
-      });
+      // Debug (db-connection-churn-and-transaction-scope, 261205-k13): each
+      // tool call gets its own short transaction instead of sharing one long
+      // transaction spanning the entire multi-round Gemini conversation. This
+      // is REQUIRED, not just defensive — checkEnforcementAndGetMembership's
+      // SELECT FOR UPDATE (called by bookAppointmentTool) and
+      // bookSessionInstance's capacity lock both need a single open
+      // transaction held for exactly the duration of their own call; wrapping
+      // the WHOLE executeTool call (not a slice of it) in withBusinessContext
+      // provides exactly that boundary.
+      const result = await withBusinessContext(business.id, () =>
+        executeTool(call.name, call.arguments, {
+          business: {
+            id: business.id,
+            name: business.name,
+            ownerTelegramId: business.ownerTelegramId,
+            enforcementPolicy: business.enforcementPolicy,
+            bookingMode: business.bookingMode,
+            allowMultiBooking: business.allowMultiBooking,
+            cancellationCutoffEnabled: business.cancellationCutoffEnabled,
+            cancellationCutoffHours: business.cancellationCutoffHours,
+            slotlessRequestsEnabled: business.slotlessRequestsEnabled,
+          },
+          clientPhone,
+          requestId,
+          idempotencyKey,
+        })
+      );
       logger.info(
         { requestId, businessId: business.id, tool: call.name, elapsedMs: Date.now() - toolStartedAt },
         'aiBookingAgent: executeTool returned'

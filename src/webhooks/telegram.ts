@@ -558,13 +558,16 @@ async function handleFoundBusiness(
       return;
     }
 
-    await withBusinessContext(business.id, async () => {
-      await routeConversationMessage(business, senderTelegramId, messageText, {
-        sendMessage: sendTelegramMessage,
-        sendMessageWithKeyboard: sendTelegramMessageWithKeyboard,
-      });
-      await markTelegramUpdateProcessed(updateId, business.id);
+    // Debug (db-connection-churn-and-transaction-scope, 261205-k13): mirrors
+    // the owner-onboarding branch's shape above — routeConversationMessage
+    // (which calls Gemini) runs with no wrapping transaction, and
+    // markTelegramUpdateProcessed runs afterward in its own short trailing
+    // transaction.
+    await routeConversationMessage(business, senderTelegramId, messageText, {
+      sendMessage: sendTelegramMessage,
+      sendMessageWithKeyboard: sendTelegramMessageWithKeyboard,
     });
+    await withBusinessContext(business.id, () => markTelegramUpdateProcessed(updateId, business.id));
     logger.info(
       { updateId, businessId: business.id, elapsedMs: Date.now() - startedAt },
       'handleFoundBusiness: exit (client conversation branch)'

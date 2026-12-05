@@ -28,6 +28,7 @@ const mockedResolveGreekTemporalExpressions = greekPreprocessor.resolveGreekTemp
   typeof greekPreprocessor.resolveGreekTemporalExpressions
 >;
 const mockedAiBookingAgent = aiAgent.aiBookingAgent as jest.MockedFunction<typeof aiAgent.aiBookingAgent>;
+const mockedWithBusinessContext = queries.withBusinessContext as jest.MockedFunction<typeof queries.withBusinessContext>;
 
 const BUSINESS: queries.Business = {
   id: 1,
@@ -91,6 +92,7 @@ describe('routeConversationMessage', () => {
     mockedInsertConversationTurn.mockResolvedValue(makeConversationTurn());
     mockedFindLatestConversationTurn.mockResolvedValue(null);
     mockedGetOrCreateClientRelationship.mockResolvedValue({ isFirstContact: false, consentGiven: true });
+    mockedWithBusinessContext.mockImplementation((_businessId, callback) => callback());
   });
 
   it('Test 1: returning client -> no consent prefix; turn persisted with the RAW message text', async () => {

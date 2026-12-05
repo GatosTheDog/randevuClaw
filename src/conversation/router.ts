@@ -1,4 +1,4 @@
-import { Business, findLatestConversationTurn, insertConversationTurn } from '../database/queries';
+import { Business, findLatestConversationTurn, insertConversationTurn, withBusinessContext } from '../database/queries';
 import { getOrCreateClientRelationship, CONSENT_PROMPT_GREEK_TEMPLATE, CONSENT_KEYBOARD } from '../consent/checker';
 import { resolveGreekTemporalExpressions } from './greek-preprocessor';
 import { aiBookingAgent } from './ai-agent';
@@ -27,8 +27,21 @@ export async function routeConversationMessage(
   const routeStartedAt = Date.now();
   logger.info({ businessId: business.id, senderId }, 'Routing conversation message');
 
+  // Debug (db-connection-churn-and-transaction-scope, 261205-k13): this used
+  // to be one long transaction spanning the whole function, including the
+  // Gemini call below — production logs showed it sometimes staying open
+  // 4-20+ seconds, past idle_in_transaction_session_timeout (15s,
+  // src/database/db.ts), and being rolled back by a transient Telegram error
+  // thrown mid-transaction. Mirrors the already-fixed owner-onboarding
+  // pattern in handleFoundBusiness's onboarding branch (src/webhooks/telegram.ts):
+  // one short pre-AI transaction, the Gemini/Telegram calls with no
+  // transaction open, then a separate short post-AI transaction.
   let stageStartedAt = Date.now();
-  const { consentGiven } = await getOrCreateClientRelationship(business.id, senderId);
+  const { consentGiven, previousTurn } = await withBusinessContext(business.id, async () => {
+    const { consentGiven: cg } = await getOrCreateClientRelationship(business.id, senderId);
+    const pt = cg ? await findLatestConversationTurn(business.id, senderId) : null;
+    return { consentGiven: cg, previousTurn: pt };
+  });
   logger.info(
     { businessId: business.id, senderId, consentGiven, elapsedMs: Date.now() - stageStartedAt },
     'routeConversationMessage: getOrCreateClientRelationship returned'
@@ -48,12 +61,6 @@ export async function routeConversationMessage(
     return;
   }
 
-  stageStartedAt = Date.now();
-  const previousTurn = await findLatestConversationTurn(business.id, senderId);
-  logger.info(
-    { businessId: business.id, senderId, elapsedMs: Date.now() - stageStartedAt },
-    'routeConversationMessage: findLatestConversationTurn returned'
-  );
   const { annotatedText } = resolveGreekTemporalExpressions(rawMessageText, new Date());
 
   stageStartedAt = Date.now();
@@ -78,15 +85,17 @@ export async function routeConversationMessage(
   // version) so conversation history reflects what the client actually
   // typed.
   stageStartedAt = Date.now();
-  await insertConversationTurn({
-    businessId: business.id,
-    clientPhone: senderId,
-    interactionId: result.interactionId,
-    requestId: result.requestId,
-    messageText: rawMessageText,
-    responseText: result.text,
-    toolCalls: result.toolCalls.length ? JSON.stringify(result.toolCalls) : null,
-  });
+  await withBusinessContext(business.id, () =>
+    insertConversationTurn({
+      businessId: business.id,
+      clientPhone: senderId,
+      interactionId: result.interactionId,
+      requestId: result.requestId,
+      messageText: rawMessageText,
+      responseText: result.text,
+      toolCalls: result.toolCalls.length ? JSON.stringify(result.toolCalls) : null,
+    })
+  );
   logger.info(
     { businessId: business.id, senderId, elapsedMs: Date.now() - stageStartedAt },
     'routeConversationMessage: insertConversationTurn returned'
