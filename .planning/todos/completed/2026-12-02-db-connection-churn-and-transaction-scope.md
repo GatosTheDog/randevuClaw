@@ -80,3 +80,29 @@ problem reproduces on any provider. Fly Managed Postgres' $4 Developer tier
 suspends after 15 min (worse than Neon). Cost-only options if desired later:
 Crunchy Bridge Hobby-0 ~$9/mo (Frankfurt), DigitalOcean ~$15/mo (Amsterdam),
 vs Neon always-on ~$19-21/mo. Revisit cost only AFTER fixes 1-2 land and are measured.
+
+---
+
+## RESOLVED 2026-12-05 — quick task 261205-k13
+
+Defects 1 and 2 fixed, verified, deployed.
+
+- `0ce6c4b` pool config: `idleTimeoutMillis=300000`, `keepAlive=true`,
+  `keepAliveInitialDelayMillis=10000`, `max=5`, `connectionTimeoutMillis=10000`
+  on both pools. `withConnectionRetry`/`isTransientConnectionError`/`runInTransaction`
+  deliberately untouched.
+- `b0838b0` client free-chat path split into pre-AI transaction → Gemini with NO
+  transaction → post-AI transaction; each `executeTool` now opens its own short
+  `withBusinessContext` (mirrors the owner-onboarding pattern).
+- `1ded3ab` `/start` Telegram sends moved out of transaction; `answerCallbackQuery`
+  now fires before `handleCallbackQuery`'s transaction opens — this was the literal
+  cause of the "query is too old" rollbacks in the logs.
+- `ac94e49` regression tests across 5 files (199 tests green).
+
+Independently verified: all 7 must-haves confirmed against the real codebase,
+`markTelegramUpdateProcessed` still runs exactly once per restructured path.
+
+**Defect 3 (RLS inert) is NOT resolved** — deliberately deferred as a policy
+decision, not a bug fix. RLS is still enabled on only 2 of 20 tables and the app
+still connects as `neondb_owner` (`rolbypassrls = true`). Tenant isolation
+continues to rest entirely on application-level `WHERE business_id` filters.

@@ -5,8 +5,8 @@ milestone_name: UX & Trust Polish
 current_phase: 26
 current_phase_name: Confirmation & Approval Policy
 status: planning
-stopped_at: "Completed 261102-az0-PLAN.md (quick task: rebook last month's recurring slots)"
-last_updated: "2026-12-05T12:13:03.599Z"
+stopped_at: "Completed 261205-k13-PLAN.md (quick task: fix DB connection churn and transaction scope)"
+last_updated: "2026-12-05T12:58:42.121Z"
 last_activity: 2026-10-02
 last_activity_desc: Phase 25.1 complete, transitioned to Phase 26
 progress:
@@ -115,6 +115,7 @@ Last activity: 2026-10-02 — Phase 25.1 complete, transitioned to Phase 26
 | Phase 25.1 P06 | 20min | 3 tasks | 8 files |
 | Phase quick P261102-az0 | 15min | 5 tasks | 9 files |
 | Phase 261205-jfc P1 | 10min | 3 tasks | 2 files |
+| Phase quick-261205-k13 P1 | 15min | 4 tasks | 8 files |
 
 ## Accumulated Context
 
@@ -239,6 +240,8 @@ Recent decisions affecting current work:
 - [Phase ?]: Quick 261102-az0: setRebookGroupIdForBookings is called unconditionally for every rebook batch, including a 1-booking batch, so owner approval always goes through the rbk: group path
 - [Phase Quick 261205-h5r]: GOOGLE_CALENDAR_SCOPE imported (not re-typed) into the new /privacy page so it can never drift from the real OAuth scope
 - [Phase ?]: Quick 261205-jfc: Fresh message per page tap (not in-place edit) since editTelegramMessageReplyMarkup only touches reply_markup, never message text
+- [Phase ?]: 261205-k13: idleTimeoutMillis=300000 (bounded, not unbounded) chosen for pool/appPool so an overnight-idle connection still eventually recycles
+- [Phase ?]: 261205-k13: wrapped the WHOLE executeTool call (not a slice) in ai-agent.ts per-tool-call withBusinessContext, required for checkEnforcementAndGetMembership's SELECT FOR UPDATE and bookSessionInstance's capacity lock
 
 ### Pending Todos
 
@@ -267,6 +270,8 @@ Recent decisions affecting current work:
 | 261205-hqn | Backfill existing client surnames from Telegram getChat (35 updated) | 2026-12-05 | 05fd458 | | [261205-hqn-backfill-existing-client-surnames-from-t](./quick/261205-hqn-backfill-existing-client-surnames-from-t/) |
 | 261205-i3x | Admin rename client + refresh calendar event titles | 2026-12-05 | 65a9a9d | | [261205-i3x-admin-rename-client-and-refresh-calendar](./quick/261205-i3x-admin-rename-client-and-refresh-calendar/) |
 | 261205-jfc | Paginate admin client lists beyond the 20-row cap | 2026-12-05 | a7a2dfd | | [261205-jfc-paginate-admin-client-lists-beyond-the-2](./quick/261205-jfc-paginate-admin-client-lists-beyond-the-2/) |
+| 261205-k13 | Fix DB connection churn + transactions held across network I/O | 2026-12-05 | ac94e49 | Verified | [261205-k13-fix-db-connection-churn-and-transaction-](./quick/261205-k13-fix-db-connection-churn-and-transaction-/) |
+| 261205-k13 | Fix DB connection churn and transaction-scope resilience in client booking path | 2026-12-05 | ac94e49 | | [261205-k13-fix-db-connection-churn-and-transaction-](./quick/261205-k13-fix-db-connection-churn-and-transaction-/) |
 
 ### Blockers/Concerns
 
@@ -350,8 +355,8 @@ Items acknowledged and deferred at v1.6 milestone close on 2026-07-28:
 
 ## Session Continuity
 
-Last session: 2026-12-05T12:12:47.883Z
-Stopped at: Completed 261102-az0-PLAN.md (quick task: rebook last month's recurring slots)
+Last session: 2026-12-05T12:58:16.753Z
+Stopped at: Completed 261205-k13-PLAN.md (quick task: fix DB connection churn and transaction scope)
 Resume file: None
 
 **Phase 12 Plan 01 completed:** a940588, 6c5830e, 7d64f85
