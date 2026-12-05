@@ -19,7 +19,8 @@
     "db:apply-sql": "ts-node scripts/apply-sql-migration.ts",
     "db:verify-25-1": "ts-node scripts/verify-schema-25-1.ts",
     "setup-calendar": "ts-node scripts/setup-google-calendar.ts",
-    "create-business": "ts-node scripts/create-business.ts"
+    "create-business": "ts-node scripts/create-business.ts",
+    "backfill-client-names": "ts-node scripts/backfill-client-names.ts"
   },
   "dependencies": {
     "@google/genai": "^2.10.0",
