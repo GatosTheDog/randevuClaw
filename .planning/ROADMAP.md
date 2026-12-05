@@ -238,7 +238,10 @@ Plans:
 
 **Notes**: Mechanism is incremental `events.list` with a persisted `syncToken` on the existing poller interval — `events.watch` push is explicitly out of scope. Requires 3 nullable columns (`businesses.google_sync_token`, `businesses.google_sync_token_updated_at`, `bookings.calendar_event_etag`). Ships in two deliberate commits that must not be collapsed: commit 1 observe-only (classify + notify owner, mutate nothing), commit 2 auto-apply with revert-on-invalid.
 
-**Plans**: TBD
+**Plans**: 0/2 plans executed
+
+- [ ] 32-01-PLAN.md — Commit 1 (observe-only): migration 0018, new queries, D-01 echo guard on the outbound write path, fetchCalendarChanges/classifyChange/runInboundSyncSweep, D-11 establish-only pass, D-07 bounded 410 recovery, D-06 class-booking protective revert, poller registration
+- [ ] 32-02-PLAN.md — Commit 2 (apply): applyCancellation (D-02) and applyReschedule (D-03/D-04/D-05/D-06 validation ladder with revert), replacing Plan 32-01's observe-only sweep branches
 
 ## Progress
 
@@ -274,7 +277,7 @@ Plans:
 | 28. Admin Menu Discoverability | v1.7 | 0/TBD | Not started | - |
 | 29. Booking & List Clarity | v1.7 | 0/TBD | Not started | - |
 | 30. Client Identification & Menu Reliability | v1.7 | 0/TBD | Not started | - |
-| 32. Inbound Google Calendar Sync | v1.7 | 0/TBD | Not started | - |
+| 32. Inbound Google Calendar Sync | v1.7 | 0/2 | Planned    |  |
 
 ## Backlog
 
