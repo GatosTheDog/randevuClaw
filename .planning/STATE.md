@@ -6,7 +6,7 @@ current_phase: 26
 current_phase_name: Confirmation & Approval Policy
 status: planning
 stopped_at: "Completed 261102-az0-PLAN.md (quick task: rebook last month's recurring slots)"
-last_updated: "2026-11-02T06:35:56.549Z"
+last_updated: "2026-12-05T10:33:19.773Z"
 last_activity: 2026-10-02
 last_activity_desc: Phase 25.1 complete, transitioned to Phase 26
 progress:
@@ -236,6 +236,7 @@ Recent decisions affecting current work:
 - [Phase ?]: Quick 261102-az0: applied migration 0016 to live Neon DB only (local randevuclaw_test Postgres unreachable in execution environment)
 - [Phase ?]: Quick 261102-az0: approveSessionBooking/rejectSessionBooking extracted as message-free shared helpers so rbk: batched approval can aggregate into ONE owner message instead of looping sbk: per booking
 - [Phase ?]: Quick 261102-az0: setRebookGroupIdForBookings is called unconditionally for every rebook batch, including a 1-booking batch, so owner approval always goes through the rbk: group path
+- [Phase Quick 261205-h5r]: GOOGLE_CALENDAR_SCOPE imported (not re-typed) into the new /privacy page so it can never drift from the real OAuth scope
 
 ### Pending Todos
 
@@ -260,6 +261,7 @@ Recent decisions affecting current work:
 | 261102-az0 | Rebook last month's recurring slots with one batched owner approval | 2026-11-02 | 7c60073 | Verified | [261102-az0-rebook-last-month-s-recurring-slots-with](./quick/261102-az0-rebook-last-month-s-recurring-slots-with/) |
 | 261202-rvs | Increase DB connection-retry resilience for Neon cold-start connection drops | 2026-12-02 | b6830cc | | [261202-rvs-increase-db-connection-retry-resilience-](./quick/261202-rvs-increase-db-connection-retry-resilience-/) |
 | 261205-fei | Admin client surnames and full booking control (view cancel reschedule) | 2026-12-05 | ec882a5 | Verified | [261205-fei-admin-client-surnames-and-full-booking-c](./quick/261205-fei-admin-client-surnames-and-full-booking-c/) |
+| 261205-h5r | Public landing, privacy and terms pages for Google OAuth publishing | 2026-12-05 | 207ff05 | | [261205-h5r-public-landing-privacy-and-terms-pages-f](./quick/261205-h5r-public-landing-privacy-and-terms-pages-f/) |
 
 ### Blockers/Concerns
 
@@ -343,7 +345,7 @@ Items acknowledged and deferred at v1.6 milestone close on 2026-07-28:
 
 ## Session Continuity
 
-Last session: 2026-11-02T06:35:50.880Z
+Last session: 2026-12-05T10:32:56.520Z
 Stopped at: Completed 261102-az0-PLAN.md (quick task: rebook last month's recurring slots)
 Resume file: None
 
