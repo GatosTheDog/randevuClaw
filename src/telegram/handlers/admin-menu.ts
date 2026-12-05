@@ -588,16 +588,59 @@ export async function handleClassCancelExecute(
 // Plan 17-04: Clients sub-menu (AMENU-04)
 // ---------------------------------------------------------------------------
 
+// Quick task 261205-jfc: shared pagination constant and helpers used by both
+// showClientsList and showNotifyClientList so the two lists can never drift
+// out of step on page size, clamping, or nav-button behavior.
+const CLIENT_LIST_PAGE_SIZE = 20;
+
 /**
- * Lists up to 20 clients as inline keyboard buttons (AMENU-04).
+ * Clamps requestedPage into [1, totalPages] and slices items into that page.
+ * A stale/out-of-range page number (deleted clients, old message) always
+ * resolves to a valid, non-empty page instead of erroring or rendering empty.
+ */
+function paginateClientList<T>(
+  items: T[],
+  requestedPage: number
+): { pageItems: T[]; page: number; totalPages: number; startIndex: number } {
+  const totalPages = Math.max(1, Math.ceil(items.length / CLIENT_LIST_PAGE_SIZE));
+  const page = Math.min(Math.max(requestedPage, 1), totalPages);
+  const startIndex = (page - 1) * CLIENT_LIST_PAGE_SIZE;
+  const pageItems = items.slice(startIndex, startIndex + CLIENT_LIST_PAGE_SIZE);
+  return { pageItems, page, totalPages, startIndex };
+}
+
+/**
+ * Builds the Προηγούμενα/Επόμενα nav row, showing only the direction that
+ * actually exists. Returns null when there is only one page (no nav needed).
+ */
+function buildPageNavRow(
+  menuActionPrefix: string,
+  page: number,
+  totalPages: number
+): InlineKeyboard[number] | null {
+  const row: InlineKeyboard[number] = [];
+  if (page > 1) {
+    const prevData = `menu:${menuActionPrefix}:${page - 1}`;
+    assertCallbackDataSize(prevData);
+    row.push({ text: '« Προηγούμενα', callback_data: prevData });
+  }
+  if (page < totalPages) {
+    const nextData = `menu:${menuActionPrefix}:${page + 1}`;
+    assertCallbackDataSize(nextData);
+    row.push({ text: 'Επόμενα »', callback_data: nextData });
+  }
+  return row.length > 0 ? row : null;
+}
+
+/**
+ * Lists clients as inline keyboard buttons, paginated CLIENT_LIST_PAGE_SIZE
+ * at a time (AMENU-04; pagination added in quick task 261205-jfc).
  * Cross-tenant guard: business.id is derived from senderTelegramId upstream.
  * getAllClientsForBusiness uses getConn() (RLS-enforced when inside
  * withBusinessContext; safe when called from menu callback handlers too).
  */
-export async function showClientsList(chatId: string, business: Business): Promise<void> {
+export async function showClientsList(chatId: string, business: Business, page = 1): Promise<void> {
   const clients = await getAllClientsForBusiness(business.id);
-  const capped = clients.slice(0, 20);
-  const overLimit = clients.length > 20;
 
   if (clients.length === 0) {
     await sendTelegramMessageWithKeyboard(
@@ -608,15 +651,15 @@ export async function showClientsList(chatId: string, business: Business): Promi
     return;
   }
 
-  const headerText =
-    `Πελάτες (${Math.min(clients.length, 20)} εμφανίζονται):` +
-    (overLimit ? '\n(υπάρχουν κι άλλοι — επικοινώνησε για πλήρη λίστα)' : '');
+  const { pageItems, page: clampedPage, totalPages, startIndex } = paginateClientList(clients, page);
+
+  const headerText = `Πελάτες (${startIndex + 1}-${startIndex + pageItems.length} από ${clients.length}):`;
 
   // Batched (not per-client) remaining-slots annotation — same "exhausted
   // pack counts as no membership" rule as the client-side booking gate (D-11).
   const membershipsByPhone = await getActiveMembershipsForBusiness(business.id);
 
-  const keyboard: InlineKeyboard = capped.map((client) => {
+  const keyboard: InlineKeyboard = pageItems.map((client) => {
     const cbData = `menu:clients:balance:${client.clientBusinessRelationshipId}`;
     assertCallbackDataSize(cbData);
     const membership = membershipsByPhone.get(client.senderPhone);
@@ -633,6 +676,9 @@ export async function showClientsList(chatId: string, business: Business): Promi
       },
     ];
   });
+
+  const navRow = buildPageNavRow('clients:page', clampedPage, totalPages);
+  if (navRow) keyboard.push(navRow);
 
   keyboard.push([{ text: BACK_MENU_LABELS.ADMIN, callback_data: 'menu:root' }]);
 
@@ -1795,6 +1841,11 @@ export async function handleMenuCallback(
     case menuAction === 'clients':
       await showClientsList(chatId, business);
       break;
+
+    case menuAction === 'clients:page': {
+      await showClientsList(chatId, business, result.id ?? 1);
+      break;
+    }
 
     case menuAction === 'clients:balance': {
       if (result.id === undefined) {
