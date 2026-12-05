@@ -24,12 +24,50 @@ const DB_STATEMENT_TIMEOUT_MS = 10_000;
 const DB_QUERY_TIMEOUT_MS = 12_000;
 const DB_IDLE_IN_TRANSACTION_TIMEOUT_MS = 15_000;
 
+// Debug (db-connection-churn-and-transaction-scope, quick task 261205-k13,
+// .planning/todos/pending/2026-12-02-db-connection-churn-and-transaction-scope.md):
+// neither pool below ever set idleTimeoutMillis, so node-postgres' 10-second
+// default applied. Every connection was discarded ~10s after use, so almost
+// nothing was ever reused: the 90s keep-alive poller, and any webhook arriving
+// more than 10s apart, each opened a brand-new connection every single time.
+// Production's "Connection terminated due to connection timeout" errors
+// originated at that brand-new-connection attempt, not a stale reused one —
+// so the churn was pure downside: it bought nothing and only maximized
+// exposure to slow-connect windows (e.g. a Neon cold-start resume).
+//
+// Idle connections were empirically probed against the live Neon DB during
+// diagnosis and survived 3s, 8s, 60s, and 150s idle with no error on both the
+// pooled and direct endpoints (latency 51ms-504ms). This also disproves the
+// commonly-cited claim that Neon's PgBouncer drops idle connections at ~5s —
+// keeping connections alive long-term is safe here.
+//
+// Fix, applied identically to both `pool` and `appPool`:
+// - idleTimeoutMillis: 300_000 (5 min) — comfortably longer than the 90s
+//   poller cycle (so it now reuses one connection) while still bounded, so a
+//   connection that goes genuinely stale over a much longer gap (e.g.
+//   overnight) is eventually recycled rather than kept forever (0/unbounded).
+// - keepAlive: true + keepAliveInitialDelayMillis: 10_000 — TCP-level
+//   keepalive probes so a connection idle for minutes can detect a silently
+//   dead socket (e.g. Neon's compute closing it during a suspend) instead of
+//   only discovering it's dead on the next query attempt.
+// - max: 5 — small bounded pool size (previously unset, defaulting to 10).
+//   Now that connections are long-lived instead of constantly discarded,
+//   fewer longer-lived connections is the right tradeoff for this app's
+//   PoC-scale, sequential (never parallel) concurrency, and keeps load on
+//   Neon's free-tier connection limit predictable.
+// - connectionTimeoutMillis raised 5000 -> 10000 — only bounds how long a NEW
+//   connection attempt can take; does not change statement_timeout/
+//   query_timeout/idle_in_transaction_session_timeout below.
 export const pool = new Pool({
   connectionString: config.databaseUrl,
-  connectionTimeoutMillis: 5000,
+  connectionTimeoutMillis: 10000,
   statement_timeout: DB_STATEMENT_TIMEOUT_MS,
   query_timeout: DB_QUERY_TIMEOUT_MS,
   idle_in_transaction_session_timeout: DB_IDLE_IN_TRANSACTION_TIMEOUT_MS,
+  idleTimeoutMillis: 300_000,
+  keepAlive: true,
+  keepAliveInitialDelayMillis: 10_000,
+  max: 5,
 });
 // pg recommends an 'error' listener on the pool for errors emitted by idle
 // clients (e.g. a backend-terminated connection) — without one, an
@@ -60,10 +98,14 @@ export const db = drizzle(pool, { schema });
  */
 export const appPool = new Pool({
   connectionString: config.databaseAppUrl ?? config.databaseUrl,
-  connectionTimeoutMillis: 5000,
+  connectionTimeoutMillis: 10000,
   statement_timeout: DB_STATEMENT_TIMEOUT_MS,
   query_timeout: DB_QUERY_TIMEOUT_MS,
   idle_in_transaction_session_timeout: DB_IDLE_IN_TRANSACTION_TIMEOUT_MS,
+  idleTimeoutMillis: 300_000,
+  keepAlive: true,
+  keepAliveInitialDelayMillis: 10_000,
+  max: 5,
 });
 appPool.on('error', (err) => {
   logger.error({ err }, 'Unexpected error on idle app-db pool client');
