@@ -5,6 +5,7 @@ import {
   sendTelegramDocument,
   answerCallbackQuery,
   editTelegramMessageReplyMarkup,
+  editTelegramMessageText,
   botTokenStore,
   setChatMenuButton,
   setMyCommands,
@@ -323,5 +324,76 @@ describe('Telegram Bot API client', () => {
     await expect(sendTelegramDocument('12345', Buffer.from('x'), 'booking.ics')).rejects.toThrow(
       /botTokenStore/
     );
+  });
+
+  it('Test 19: editTelegramMessageText with no 4th argument POSTs a body of exactly { chat_id, message_id, text } (261222-ewx Part 2)', async () => {
+    const fetchMock = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ ok: true, result: true }),
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    await botTokenStore.run('test-bot-token', async () => {
+      await editTelegramMessageText('12345', 42, 'Νέο κείμενο');
+
+      const [url, options] = fetchMock.mock.calls[0];
+      expect(url).toMatch(/\/editMessageText$/);
+      const body = JSON.parse(options.body as string);
+      expect(body).toEqual({ chat_id: '12345', message_id: 42, text: 'Νέο κείμενο' });
+      expect(body).not.toHaveProperty('reply_markup');
+    });
+  });
+
+  it('Test 20: editTelegramMessageText with an inlineKeyboard argument additionally includes reply_markup.inline_keyboard (261222-ewx Part 2)', async () => {
+    const fetchMock = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ ok: true, result: true }),
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    const keyboard = [[{ text: 'Πίσω', callback_data: 'cmenu:root' }]];
+
+    await botTokenStore.run('test-bot-token', async () => {
+      await editTelegramMessageText('12345', 42, 'Νέο κείμενο', keyboard);
+
+      const [, options] = fetchMock.mock.calls[0];
+      const body = JSON.parse(options.body as string);
+      expect(body).toEqual({
+        chat_id: '12345',
+        message_id: 42,
+        text: 'Νέο κείμενο',
+        reply_markup: { inline_keyboard: keyboard },
+      });
+    });
+  });
+
+  it('Test 21: editTelegramMessageText resolves without throwing when Telegram rejects with "message is not modified" (261222-ewx Part 2)', async () => {
+    const fetchMock = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        ok: false,
+        description:
+          'Bad Request: message is not modified: specified new message content and reply markup are exactly the same as a current content and reply markup of the message',
+      }),
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    await botTokenStore.run('test-bot-token', async () => {
+      await expect(editTelegramMessageText('12345', 42, 'Ίδιο κείμενο')).resolves.toBeUndefined();
+    });
+  });
+
+  it('Test 22: editTelegramMessageText rethrows any other error unchanged (261222-ewx Part 2)', async () => {
+    const fetchMock = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ ok: false, description: 'Bad Request: message to edit not found' }),
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    await botTokenStore.run('test-bot-token', async () => {
+      await expect(editTelegramMessageText('12345', 42, 'Νέο κείμενο')).rejects.toThrow(
+        'Bad Request: message to edit not found'
+      );
+    });
   });
 });

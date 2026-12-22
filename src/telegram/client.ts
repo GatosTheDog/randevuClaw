@@ -242,6 +242,38 @@ export async function editTelegramMessageReplyMarkup(
 }
 
 /**
+ * 261222-ewx (Part 2): counterpart to editTelegramMessageReplyMarkup above,
+ * letting menu navigation replace a screen instead of sending a new message
+ * every tap (v1.8-standing-schedule-BRIEF.md section 13a). Telegram rejects
+ * an edit whose text+markup are byte-for-byte identical to the message's
+ * current content with the description "Bad Request: message is not
+ * modified", so that SPECIFIC case is swallowed as a no-op (an idempotent
+ * re-render, e.g. a client double-tapping the same button, must not throw);
+ * every other error still propagates to the caller unchanged.
+ */
+export async function editTelegramMessageText(
+  chatId: string,
+  messageId: number,
+  text: string,
+  inlineKeyboard?: InlineKeyboard
+): Promise<void> {
+  const body: Record<string, unknown> = { chat_id: chatId, message_id: messageId, text };
+  if (inlineKeyboard !== undefined) {
+    body.reply_markup = { inline_keyboard: inlineKeyboard };
+  }
+  try {
+    await callTelegramApi<unknown>('editMessageText', body);
+    logger.debug({ chatId, messageId }, 'Edited message text');
+  } catch (err) {
+    if (err instanceof Error && err.message.includes('message is not modified')) {
+      logger.debug({ chatId, messageId }, 'editTelegramMessageText no-op: message is not modified');
+      return;
+    }
+    throw err;
+  }
+}
+
+/**
  * Quick task 261205-hqn: returns Telegram's Chat object for a private chat
  * with a user who has previously interacted with the bot (Telegram's
  * documented getChat behavior). Used by scripts/backfill-client-names.ts to
