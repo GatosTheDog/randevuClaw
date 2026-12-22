@@ -106,6 +106,7 @@ See: `.planning/milestones/v1.6-ROADMAP.md`
 - [ ] **Phase 29: Booking & List Clarity** - Slots, cancel prompts, and booking lists show accurate, contextual information instead of raw IDs or stale bookable slots
 - [ ] **Phase 30: Client Identification & Menu Reliability** - Owner tools accept client names instead of raw Telegram IDs; persistent menu button reliability investigated and fixed/documented
 - [ ] **Phase 32: Inbound Google Calendar Sync** - Owner deletes and time moves made in Google Calendar flow back into the DB, validated, with revert-on-invalid
+- [ ] **Phase 33: Client Standing Weekly Slots** - Clients declare their standing weekly days once; owner can view and set them (schema + UI only, no auto-booking yet)
 
 #### Phase 25.1: Google Calendar for Client & Admin Bookings (INSERTED)
 
@@ -242,6 +243,25 @@ Plans:
 
 - [ ] 32-01-PLAN.md — Commit 1 (observe-only): migration 0018, new queries, D-01 echo guard on the outbound write path, fetchCalendarChanges/classifyChange/runInboundSyncSweep, D-11 establish-only pass, D-07 bounded 410 recovery, D-06 class-booking protective revert, poller registration
 - [ ] 32-02-PLAN.md — Commit 2 (apply): applyCancellation (D-02) and applyReschedule (D-03/D-04/D-05/D-06 validation ladder with revert), replacing Plan 32-01's observe-only sweep branches
+
+#### Phase 33: Client Standing Weekly Slots
+
+**Goal**: A client can declare the weekly days and times that are permanently theirs, and the owner can see and change them — stored as subscriptions to real recurring classes, with no auto-booking yet.
+**Depends on**: v1.8 Phase 0 (deletions, complete) and Phase A (time-aware lists, complete). Does NOT depend on Phase 32.
+**Requirements**: (none — v1.8 milestone work, no v1.7 REQ id)
+**Design brief**: `.planning/v1.8-standing-schedule-BRIEF.md` — Phase B row in section 6, plus D-01 and D-07 in section 4, and the UI guidance in section 13b. Read before planning.
+**Success Criteria** (what must be TRUE):
+
+  1. A client can pick their standing weekly days/times from a list of the business's real recurring classes, and see their current selection.
+  2. A client can change or clear their standing selection, and the change is visible immediately on re-opening the screen.
+  3. A standing slot references a `session_catalog` row, so a client can never select a weekday/time at which no class actually exists.
+  4. The owner can view, set and clear any client's standing days from the admin client screen.
+  5. The whole feature is invisible to businesses not in `fixed_sessions` booking mode (D-07).
+  6. Nothing is auto-booked by this phase — declaring standing days creates no bookings and consumes no credits.
+
+**Notes**: Additive only. The generator (Phase D) is what turns these into bookings; shipping this phase alone must not change any existing booking behaviour. Per D-01 do not store loose weekday+time pairs. Migration numbering: 0018 is reserved by Phase 32 and 0019-0021 were consumed by Phase 0, so this phase starts at 0022.
+
+**Plans**: TBD
 
 ## Progress
 
