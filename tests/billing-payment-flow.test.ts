@@ -185,7 +185,7 @@ describe('payment recording flow', () => {
     it('falls back to all-time clients keyboard when no recent bookings', async () => {
       mockGetRecentClients.mockResolvedValue([]);
       const allTimeClients: AllTimeClient[] = [
-        { clientBusinessRelationshipId: 300, clientName: 'Χρήστος', senderPhone: '+306900000099' },
+        { clientBusinessRelationshipId: 300, clientName: 'Χρήστος', senderPhone: '+306900000099', nameManuallySet: false },
       ];
       mockGetAllClients.mockResolvedValue(allTimeClients);
 
@@ -240,8 +240,8 @@ describe('payment recording flow', () => {
       mockGetRecentClients.mockResolvedValue(mockClients);
 
       const allTimeClients: AllTimeClient[] = [
-        { clientBusinessRelationshipId: 101, clientName: 'Μαρία', senderPhone: '+306900000001' },
-        { clientBusinessRelationshipId: 500, clientName: null, senderPhone: '+306900000099' },
+        { clientBusinessRelationshipId: 101, clientName: 'Μαρία', senderPhone: '+306900000001', nameManuallySet: false },
+        { clientBusinessRelationshipId: 500, clientName: null, senderPhone: '+306900000099', nameManuallySet: false },
       ];
       mockGetAllClients.mockResolvedValue(allTimeClients);
 

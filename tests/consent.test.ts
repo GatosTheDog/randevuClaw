@@ -65,6 +65,7 @@ describe('getOrCreateClientRelationship unit tests', () => {
 
   const mockRow = {
     id: 1, businessId: 1, senderPhone: '306900000000', clientName: null,
+    nameManuallySet: false,
     consentGiven: true, consentTimestamp: new Date(), createdAt: new Date(),
   };
 

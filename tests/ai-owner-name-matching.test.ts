@@ -164,11 +164,12 @@ const SINGLE_CLIENT = {
   clientBusinessRelationshipId: 1,
   clientName: 'Γιώργος',
   senderPhone: '111111111',
+  nameManuallySet: false,
 };
 
 const AMBIGUOUS_CLIENTS = [
-  { clientBusinessRelationshipId: 1, clientName: 'Γιώργος', senderPhone: '111111111' },
-  { clientBusinessRelationshipId: 2, clientName: 'Γιώργος Παπαδόπουλος', senderPhone: '222222222' },
+  { clientBusinessRelationshipId: 1, clientName: 'Γιώργος', senderPhone: '111111111', nameManuallySet: false },
+  { clientBusinessRelationshipId: 2, clientName: 'Γιώργος Παπαδόπουλος', senderPhone: '222222222', nameManuallySet: false },
 ];
 
 beforeEach(() => {

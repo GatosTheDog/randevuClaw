@@ -24,6 +24,7 @@ describe('Test 4: consent row schema contract', () => {
       businessId: 2,
       senderPhone: '306911111111',
       clientName: null,
+      nameManuallySet: false,
       consentGiven: true,
       consentTimestamp: insertedAt,
       createdAt: insertedAt,

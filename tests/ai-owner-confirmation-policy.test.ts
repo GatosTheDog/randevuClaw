@@ -281,7 +281,7 @@ describe('Task 1 send-confirmation cases (CONF-01)', () => {
       },
     ]);
     mockedGetAllClientsForBusiness.mockResolvedValueOnce([
-      { clientBusinessRelationshipId: 1, clientName: 'Μαρία', senderPhone: '123456789' },
+      { clientBusinessRelationshipId: 1, clientName: 'Μαρία', senderPhone: '123456789', nameManuallySet: false },
     ]);
     mockCreate.mockResolvedValueOnce(
       makeToolCall('assign_client_to_session', {
