@@ -5,8 +5,8 @@ milestone_name: UX & Trust Polish
 current_phase: 26
 current_phase_name: Confirmation & Approval Policy
 status: planning
-stopped_at: "Completed 261222-g4h-PLAN.md (quick task: Phase 0 deletion of rebook/slotless/enforcement_policy subsystems)"
-last_updated: "2026-12-22T11:46:34.319Z"
+stopped_at: "Completed 261222-ja4-PLAN.md (quick task: fix pre-existing test fixture failures so Phase B starts green)"
+last_updated: "2026-12-22T12:32:08.419Z"
 last_activity: 2026-10-02
 last_activity_desc: Phase 25.1 complete, transitioned to Phase 26
 progress:
@@ -117,6 +117,7 @@ Last activity: 2026-10-02 — Phase 25.1 complete, transitioned to Phase 26
 | Phase 261205-jfc P1 | 10min | 3 tasks | 2 files |
 | Phase quick-261205-k13 P1 | 15min | 4 tasks | 8 files |
 | Phase 261222-g4h P1 | 98min | 3 tasks | 65 files |
+| Phase quick P261222-ja4 | 45min | 2 tasks | 6 files |
 
 ## Accumulated Context
 
@@ -246,6 +247,8 @@ Recent decisions affecting current work:
 - [Phase ?]: Quick 261222-g4h: renamed checkEnforcementAndGetMembership to getMembershipForBooking with a simplified {membership, shouldAlert} contract — no refusal path left after deleting enforcement_policy block/flag modes
 - [Phase ?]: Quick 261222-g4h: applied migrations 0019/0020/0021 to the live Neon DB only — no separate local randevuclaw_test DB configured in this execution environment
 - [Phase ?]: Quick 261222-g4h: cmenu:book:series/pick and allow_multi_booking deliberately NOT deleted in Phase 0 — deferred to v1.8 Phase E per brief 12b revision (production usage audit found clients actively using them to simulate standing schedules)
+- [Phase ?]: Quick 261222-ja4: nameManuallySet defaults to false in fixed fixture literals (none of the affected tests exercise manual-rename behavior) — test-only change, no src/ edits
+- [Phase ?]: Quick 261222-ja4: real-DB integration test failures (client-delete-queries, client-name-manual-override, session-cascade, session-approval) and the unrelated Business-fixture gap in expiry-poller.test.ts are pre-existing and out of scope — logged to deferred-items.md, not fixed
 
 ### Pending Todos
 
@@ -277,6 +280,7 @@ Recent decisions affecting current work:
 | 261205-k13 | Fix DB connection churn + transactions held across network I/O | 2026-12-05 | ac94e49 | Verified | [261205-k13-fix-db-connection-churn-and-transaction-](./quick/261205-k13-fix-db-connection-churn-and-transaction-/) |
 | 261205-k13 | Fix DB connection churn and transaction-scope resilience in client booking path | 2026-12-05 | ac94e49 | | [261205-k13-fix-db-connection-churn-and-transaction-](./quick/261205-k13-fix-db-connection-churn-and-transaction-/) |
 | 261222-g4h | v1.8 Phase 0: delete rebook/slotless/enforcement_policy subsystems | 2026-12-22 | 73a128f | | [261222-g4h-v1-8-phase-0-delete-slotless-enforcement](./quick/261222-g4h-v1-8-phase-0-delete-slotless-enforcement/) |
+| 261222-ja4 | Fix pre-existing test fixture failures (nameManuallySet gap + escl:approve mock) so Phase B starts green | 2026-12-22 | 457cb1a | | [261222-ja4-fix-pre-existing-test-fixture-failures-b](./quick/261222-ja4-fix-pre-existing-test-fixture-failures-b/) |
 
 ### Blockers/Concerns
 
@@ -360,8 +364,8 @@ Items acknowledged and deferred at v1.6 milestone close on 2026-07-28:
 
 ## Session Continuity
 
-Last session: 2026-12-22T11:46:17.938Z
-Stopped at: Completed 261222-g4h-PLAN.md (quick task: Phase 0 deletion of rebook/slotless/enforcement_policy subsystems)
+Last session: 2026-12-22T12:32:08.361Z
+Stopped at: Completed 261222-ja4-PLAN.md (quick task: fix pre-existing test fixture failures so Phase B starts green)
 Resume file: None
 
 **Phase 12 Plan 01 completed:** a940588, 6c5830e, 7d64f85
