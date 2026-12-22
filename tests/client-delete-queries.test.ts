@@ -55,7 +55,6 @@ afterAll(async () => {
     }
 
     await db.delete(schema.memberships).where(eq(schema.memberships.businessId, businessId));
-    await db.delete(schema.slotlessRequests).where(eq(schema.slotlessRequests.businessId, businessId));
     await db.delete(schema.bookings).where(eq(schema.bookings.businessId, businessId));
     await db.delete(schema.conversationTurns).where(eq(schema.conversationTurns.businessId, businessId));
     await db
@@ -84,7 +83,7 @@ function futureExpiry(): Date {
 }
 
 describe('Full erase cascade', () => {
-  it('deletes every row across all 8 tables with zero FK-violation errors', async () => {
+  it('deletes every row across all 7 tables with zero FK-violation errors', async () => {
     const clientPhone = `${RUN_ID}-full-erase`;
 
     const business = await insertTestBusiness({ name: 'N05 Full Erase Biz', slug: `${RUN_ID}-full` });
@@ -131,15 +130,6 @@ describe('Full erase cascade', () => {
       });
       bookingId = booking.id;
 
-      await db.insert(schema.slotlessRequests).values({
-        businessId: business.id,
-        clientPhone,
-        requestedSessionDate: '2026-08-11',
-        requestedSessionTime: '10:00',
-        serviceId,
-        idempotencyKey: `${RUN_ID}-slotless-full-erase`,
-      });
-
       await db.insert(schema.conversationTurns).values({
         businessId: business.id,
         clientPhone,
@@ -182,14 +172,6 @@ describe('Full erase cascade', () => {
       .from(schema.memberships)
       .where(and(eq(schema.memberships.businessId, business.id), eq(schema.memberships.clientPhone, clientPhone)));
     expect(remainingMemberships).toEqual([]);
-
-    const remainingSlotlessRequests = await db
-      .select()
-      .from(schema.slotlessRequests)
-      .where(
-        and(eq(schema.slotlessRequests.businessId, business.id), eq(schema.slotlessRequests.clientPhone, clientPhone))
-      );
-    expect(remainingSlotlessRequests).toEqual([]);
 
     const remainingBookings = await db
       .select()

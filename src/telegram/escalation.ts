@@ -22,7 +22,7 @@ import { logger } from '../utils/logger';
 // Types
 // ---------------------------------------------------------------------------
 
-export type EscalationReason = 'membership_expired' | 'class_full' | 'slotless_disabled';
+export type EscalationReason = 'membership_expired' | 'class_full';
 
 // ---------------------------------------------------------------------------
 // Internal helpers
@@ -42,7 +42,6 @@ function assertCallbackDataSize(data: string): void {
 const REASON_PHRASES: Record<EscalationReason, string> = {
   membership_expired: 'η συνδρομή έχει λήξει ή εξαντληθεί',
   class_full: 'το μάθημα είναι πλήρες',
-  slotless_disabled: 'οι αιτήσεις χωρίς slot δεν είναι ενεργές',
 };
 
 // ---------------------------------------------------------------------------

@@ -60,10 +60,6 @@ jest.mock('../src/billing/queries', () => ({
   getClientName: jest.fn(),
 }));
 
-jest.mock('../src/session/slotless-requests', () => ({
-  listSlotlessRequestsForClient: jest.fn().mockResolvedValue([]),
-}));
-
 jest.mock('../src/session/manager', () => ({
   listSessions: jest.fn(),
   cancelSession: jest.fn(),

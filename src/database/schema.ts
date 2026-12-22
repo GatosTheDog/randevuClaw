@@ -58,9 +58,6 @@ export const businesses = pgTable('businesses', {
   // Phase 12 (CANC-01): hours before session at which credit forfeiture kicks
   // in. Default 8.
   cancellationCutoffHours: integer('cancellation_cutoff_hours').notNull().default(8),
-  // Phase 13 (SLOT-01): whether clients can request bookings with no open slot.
-  // Default false.
-  slotlessRequestsEnabled: boolean('slotless_requests_enabled').notNull().default(false),
   // Phase 14 (RENW-01): whether the last-session renewal nudge is active.
   // Default false.
   lastSessionThresholdEnabled: boolean('last_session_threshold_enabled').notNull().default(false),
@@ -533,49 +530,6 @@ export const sessionInstances = pgTable(
     // One instance per (catalog, date, time); complementary to idempotency_key.
     uniqueIndex('unique_session_instance')
       .on(table.catalogId, table.sessionDate, table.sessionTime),
-  ]
-);
-
-export const slotlessRequests = pgTable(
-  'slotless_requests',
-  {
-    id: serial('id').primaryKey(),
-    // Phase 13 (SLOT-01): RLS key — FK to businesses enforces ownership.
-    businessId: integer('business_id')
-      .notNull()
-      .references(() => businesses.id),
-    // Phase 13 (SLOT-01): Telegram from.id stringified, consistent with
-    // bookings.clientPhone convention across channel adapters.
-    clientPhone: text('client_phone').notNull(),
-    // Phase 13 (SLOT-01): ISO "YYYY-MM-DD" Athens local (requested date).
-    requestedSessionDate: text('requested_session_date').notNull(),
-    // Phase 13 (SLOT-01): "HH:MM" Athens local (requested time).
-    requestedSessionTime: text('requested_session_time').notNull(),
-    serviceId: integer('service_id')
-      .notNull()
-      .references(() => services.id),
-    // Phase 13 (SLOT-01): 'pending' | 'approved' | 'rejected'. CHECK
-    // constraint in migration enforces valid values at DB level.
-    status: text('status').notNull().default('pending'),
-    // Phase 13 (SLOT-03): nullable FK — set when owner approves and booking
-    // is created; null while pending or rejected.
-    bookingId: integer('booking_id').references(() => bookings.id),
-    // Phase 13 (SLOT-01): prevents duplicate inserts on webhook replay.
-    // Format: "client:{clientPhone}:service:{serviceId}:{requestedSessionDate}:{requestedSessionTime}".
-    idempotencyKey: text('idempotency_key').notNull().unique(),
-    createdAt: timestamp('created_at').notNull().defaultNow(),
-  },
-  (table) => [
-    // One pending request per (business, client, service, date); approved/
-    // rejected requests do not block new requests for the same slot.
-    uniqueIndex('unique_pending_slotless_per_client_service')
-      .on(
-        table.businessId,
-        table.clientPhone,
-        table.serviceId,
-        table.requestedSessionDate
-      )
-      .where(sql`status = 'pending'`),
   ]
 );
 

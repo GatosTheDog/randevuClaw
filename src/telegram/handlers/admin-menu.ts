@@ -6,7 +6,7 @@
 // Security contract (T-17-01, T-17-02, T-17-03):
 // - All DB lookups inside menu handlers re-derive businessId from senderTelegramId
 //   via findBusinessByOwnerTelegramId — never trust an ID in callback_data as a
-//   business identifier (cross-tenant guard, mirrors billing/slotless patterns).
+//   business identifier (cross-tenant guard, mirrors the billing patterns).
 // - /menu pre-emption in handleFoundBusiness already validates ownerTelegramId
 //   before reaching showAdminRootMenu.
 
@@ -77,7 +77,7 @@ const CLIENT_RENAME_MAX_LENGTH = 60;
 
 // Exported so telegram.ts can use it in the parseCallbackData return union.
 // Discriminant field: menuAction — unique across all existing result types
-// (bookingId, firstId, slotlessRequestId, businessId) per RESEARCH.md Pitfall 1.
+// (bookingId, firstId, businessId) per RESEARCH.md Pitfall 1.
 export type MenuCallbackResult = {
   menuAction: string;
   id?: number;
@@ -215,7 +215,6 @@ export async function showAdminRootMenu(chatId: string, business: Business): Pro
 // ---------------------------------------------------------------------------
 
 export async function showSettingsMenu(chatId: string, business: Business): Promise<void> {
-  const slotlessStatus = business.slotlessRequestsEnabled ? '✅ Ενεργό' : '❌ Ανενεργό';
   const bookingModeLabel =
     business.bookingMode === 'fixed_sessions' ? 'Συγκεκριμένα μαθήματα' : 'Ελεύθερες ώρες';
   const cutoffStatus = business.cancellationCutoffEnabled
@@ -232,7 +231,6 @@ export async function showSettingsMenu(chatId: string, business: Business): Prom
 Ώρες λειτουργίας: (γράψε στο chat για αλλαγή)
 Υπηρεσίες & τιμές: (γράψε στο chat για αλλαγή)
 
-Αποδοχή αιτημάτων χωρίς slot: ${slotlessStatus}
 Λειτουργία κράτησης: ${bookingModeLabel}
 Πολιτική ακύρωσης: ${cutoffStatus}
 Πολλαπλές κρατήσεις: ${multiBookingStatus}
@@ -240,13 +238,6 @@ export async function showSettingsMenu(chatId: string, business: Business): Prom
 Google Calendar: ${calendarStatus}
 
 Για αλλαγή ωρών, υπηρεσιών ή αριθμητικών τιμών: γράψε μου στο chat.`;
-
-  const slotlessCallbackData = business.slotlessRequestsEnabled
-    ? 'menu:settings:slotless_off'
-    : 'menu:settings:slotless_on';
-  const slotlessText = business.slotlessRequestsEnabled
-    ? 'Απενεργοποίηση αιτημάτων χωρίς slot'
-    : 'Ενεργοποίηση αιτημάτων χωρίς slot';
 
   const cutoffCallbackData = business.cancellationCutoffEnabled
     ? 'menu:settings:cutoff_off'
@@ -281,7 +272,6 @@ Google Calendar: ${calendarStatus}
   const servicesExamplesData = 'menu:settings:services_examples';
   const classesExamplesData = 'menu:settings:classes_examples';
 
-  assertCallbackDataSize(slotlessCallbackData);
   assertCallbackDataSize(cutoffCallbackData);
   assertCallbackDataSize(multiCallbackData);
   assertCallbackDataSize(thresholdCallbackData);
@@ -292,7 +282,6 @@ Google Calendar: ${calendarStatus}
   assertCallbackDataSize(classesExamplesData);
 
   const keyboard: InlineKeyboard = [
-    [{ text: slotlessText, callback_data: slotlessCallbackData }],
     [{ text: cutoffText, callback_data: cutoffCallbackData }],
     [{ text: multiText, callback_data: multiCallbackData }],
     [{ text: thresholdText, callback_data: thresholdCallbackData }],
@@ -314,14 +303,6 @@ export async function handleSettingsToggle(
   let confirmationMessage: string;
 
   switch (action) {
-    case 'slotless_on':
-      await db.update(businesses).set({ slotlessRequestsEnabled: true }).where(eq(businesses.id, business.id));
-      confirmationMessage = 'Τα αιτήματα χωρίς slot ενεργοποιήθηκαν.';
-      break;
-    case 'slotless_off':
-      await db.update(businesses).set({ slotlessRequestsEnabled: false }).where(eq(businesses.id, business.id));
-      confirmationMessage = 'Τα αιτήματα χωρίς slot απενεργοποιήθηκαν.';
-      break;
     case 'cutoff_on':
       await db.update(businesses).set({ cancellationCutoffEnabled: true }).where(eq(businesses.id, business.id));
       confirmationMessage = 'Η πολιτική ακύρωσης ενεργοποιήθηκε.';

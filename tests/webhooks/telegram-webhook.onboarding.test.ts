@@ -37,7 +37,6 @@ const BASE_BUSINESS = {
   allowMultiBooking: false,
   cancellationCutoffEnabled: false,
   cancellationCutoffHours: 24,
-  slotlessRequestsEnabled: false,
   lastSessionThresholdEnabled: false,
   lastSessionThresholdCount: 2,
   onboardingCompleted: false,

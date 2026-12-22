@@ -80,10 +80,6 @@ jest.mock('../src/session/manager', () => ({
   bookSessionInstance: jest.fn(),
 }));
 
-jest.mock('../src/session/slotless-requests', () => ({
-  listSlotlessRequestsForClient: jest.fn(),
-}));
-
 jest.mock('../src/invites/generator', () => ({
   sendBusinessInvite: jest.fn().mockResolvedValue(undefined),
 }));
@@ -124,7 +120,6 @@ const MOCK_BUSINESS = {
   allowMultiBooking: false,
   cancellationCutoffEnabled: false,
   cancellationCutoffHours: 24,
-  slotlessRequestsEnabled: false,
   lastSessionThresholdEnabled: false,
   lastSessionThresholdCount: 1,
   onboardingCompleted: true,

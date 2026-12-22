@@ -96,11 +96,6 @@ jest.mock('../src/onboarding/ai-owner-agent', () => ({
   aiOwnerAgent: jest.fn().mockResolvedValue(''),
 }));
 
-jest.mock('../src/session/slotless-requests', () => ({
-  approveSlotlessRequest: jest.fn().mockResolvedValue(null),
-  rejectSlotlessRequest: jest.fn().mockResolvedValue(null),
-}));
-
 jest.mock('../src/scheduler/membership-expiry', () => ({
   pendingRenewalBatches: new Map(),
 }));
@@ -308,7 +303,6 @@ describe('sendEscalationToAdmin — guard behaviors', () => {
     allowMultiBooking: false,
     cancellationCutoffEnabled: false,
     cancellationCutoffHours: 24,
-    slotlessRequestsEnabled: false,
     lastSessionThresholdEnabled: false,
     lastSessionThresholdCount: 1,
     onboardingCompleted: true,

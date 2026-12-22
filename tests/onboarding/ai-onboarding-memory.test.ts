@@ -85,7 +85,6 @@ function makeBusiness(overrides: Partial<Business> = {}): Business {
     allowMultiBooking: false,
     cancellationCutoffEnabled: false,
     cancellationCutoffHours: 8,
-    slotlessRequestsEnabled: false,
     lastSessionThresholdEnabled: false,
     lastSessionThresholdCount: 1,
     onboardingCompleted: false,

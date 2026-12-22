@@ -94,7 +94,6 @@ const BUSINESS = {
   allowMultiBooking: false,
   cancellationCutoffEnabled: false,
   cancellationCutoffHours: 0,
-  slotlessRequestsEnabled: false,
   lastSessionThresholdEnabled: false,
   lastSessionThresholdCount: 0,
   onboardingCompleted: true,

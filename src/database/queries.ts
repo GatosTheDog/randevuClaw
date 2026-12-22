@@ -12,7 +12,6 @@ import {
   conversationTurns,
   conversationMemory,
   telegramUpdates,
-  slotlessRequests,
   googleOauthStates,
 } from './schema';
 
@@ -84,8 +83,6 @@ export interface Business {
   cancellationCutoffEnabled: boolean;
   /** Phase 12 (CANC-01): hours before session at which credit forfeiture kicks in. */
   cancellationCutoffHours: number;
-  /** Phase 13 (SLOT-01): when true, clients can submit slotless booking requests instead of receiving a 'no slots available' error. */
-  slotlessRequestsEnabled: boolean;
   /** Phase 14 (RENW-01): when true, low-session-count renewal nudges are sent to clients. */
   lastSessionThresholdEnabled: boolean;
   /** Phase 14 (RENW-01): sessions remaining count that triggers the renewal nudge. */
@@ -1094,8 +1091,7 @@ export async function claimReminder1hSlot(bookingId: number): Promise<boolean> {
 
 /**
  * Deletes every booking-related row tied to (businessId, clientPhone):
- * slotlessRequests, then bookings, then conversationTurns, in that order —
- * slotlessRequests.bookingId references bookings.id, so it must go first.
+ * bookings, then conversationTurns, in that order.
  *
  * MUST run AFTER deleteClientBillingData (billing/queries.ts) in the caller —
  * membershipLedger.bookingId also references bookings.id, so the ledger rows
@@ -1107,10 +1103,6 @@ export async function claimReminder1hSlot(bookingId: number): Promise<boolean> {
  */
 export async function deleteClientBookingData(businessId: number, clientPhone: string): Promise<void> {
   const conn = getConn();
-
-  await conn
-    .delete(slotlessRequests)
-    .where(and(eq(slotlessRequests.businessId, businessId), eq(slotlessRequests.clientPhone, clientPhone)));
 
   await conn
     .delete(bookings)

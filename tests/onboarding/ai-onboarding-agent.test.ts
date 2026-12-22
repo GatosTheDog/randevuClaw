@@ -129,7 +129,6 @@ function makeBusiness(overrides: Partial<Business> = {}): Business {
     allowMultiBooking: false,
     cancellationCutoffEnabled: false,
     cancellationCutoffHours: 8,
-    slotlessRequestsEnabled: false,
     lastSessionThresholdEnabled: false,
     lastSessionThresholdCount: 1,
     onboardingCompleted: false,
@@ -412,20 +411,6 @@ describe('executeOnboardingTool', () => {
 
     expect(mockedHandleSetCancellationCutoff).toHaveBeenCalledWith(business.id, { enabled: true, hours: 8 });
     expect(result).toBe('OK: cutoff set');
-  });
-
-  it('set_slotless_requests updates the businesses flag', async () => {
-    const business = makeBusiness();
-    const result = await executeOnboardingTool(
-      'set_slotless_requests',
-      { enabled: true },
-      business,
-      TODAY,
-      OWNER_TELEGRAM_ID
-    );
-
-    expect(mockedWithBusinessContext).toHaveBeenCalledWith(business.id, expect.any(Function));
-    expect(result).toContain('OK');
   });
 
   it('set_last_session_threshold delegates to handleSetLastSessionThreshold', async () => {

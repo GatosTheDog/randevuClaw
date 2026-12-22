@@ -192,18 +192,6 @@ export const ONBOARDING_TOOLS = [
   },
   {
     type: 'function' as const,
-    name: 'set_slotless_requests',
-    description: 'Ενεργοποιεί/απενεργοποιεί αιτήματα κράτησης όταν δεν υπάρχει διαθέσιμη θέση.',
-    parameters: {
-      type: 'object',
-      properties: {
-        enabled: { type: 'boolean', description: 'true = ενεργοποίηση, false = απενεργοποίηση' },
-      },
-      required: ['enabled'],
-    },
-  },
-  {
-    type: 'function' as const,
     name: 'set_last_session_threshold',
     description: 'Ρυθμίζει την ειδοποίηση ανανέωσης συνδρομής όταν ένας πελάτης έχει λίγα εναπομείναντα μαθήματα.',
     parameters: {
@@ -309,7 +297,6 @@ export function buildOnboardingSystemPrompt(
     `Όριο ακύρωσης: ${
       business.cancellationCutoffEnabled ? business.cancellationCutoffHours + ' ώρες' : 'απενεργοποιημένο'
     }`,
-    `Αιτήματα χωρίς θέση: ${business.slotlessRequestsEnabled ? 'ενεργά' : 'ανενεργά'}`,
     `Ειδοποίηση ανανέωσης: ${
       business.lastSessionThresholdEnabled
         ? 'ενεργή στα ' + business.lastSessionThresholdCount + ' μαθήματα'
@@ -561,20 +548,6 @@ export async function executeOnboardingTool(
         return await withBusinessContext(business.id, () =>
           handleSetCancellationCutoff(business.id, args as Record<string, unknown>)
         );
-      }
-
-      case 'set_slotless_requests': {
-        const enabled = args.enabled;
-        if (typeof enabled !== 'boolean') return 'Μη έγκυρα δεδομένα.';
-        return await withBusinessContext(business.id, async () => {
-          await getConn()
-            .update(businesses)
-            .set({ slotlessRequestsEnabled: enabled })
-            .where(eq(businesses.id, business.id));
-          return enabled
-            ? 'OK: τα αιτήματα χωρίς θέση ενεργοποιήθηκαν'
-            : 'OK: τα αιτήματα χωρίς θέση απενεργοποιήθηκαν';
-        });
       }
 
       case 'set_last_session_threshold': {

@@ -21,7 +21,6 @@ function makeBusiness(overrides: Partial<Business> = {}): Business {
     allowMultiBooking: false,
     cancellationCutoffEnabled: false,
     cancellationCutoffHours: 24,
-    slotlessRequestsEnabled: false,
     lastSessionThresholdEnabled: false,
     lastSessionThresholdCount: 1,
     onboardingCompleted: true,
@@ -44,15 +43,6 @@ describe('buildPolicySummaryGreek unit tests', () => {
 
     expect(summary).not.toBe('');
     expect(summary).toContain('6');
-  });
-
-  it('slotlessRequestsEnabled=true -> mentions request-based booking', () => {
-    const business = makeBusiness({ slotlessRequestsEnabled: true });
-
-    const summary = checker.buildPolicySummaryGreek(business);
-
-    expect(summary).not.toBe('');
-    expect(summary).toContain('αίτημα κράτησης');
   });
 
   it("enforcementPolicy='block' -> mentions membership is required", () => {

@@ -47,7 +47,7 @@ import { eq } from 'drizzle-orm';
 
 // Exported so telegram.ts can use it in the parseCallbackData return union.
 // Discriminant field: clientMenuAction — unique across all existing result types
-// (bookingId/action, firstId, slotlessRequestId, businessId, menuAction) per RESEARCH.md.
+// (bookingId/action, firstId, businessId, menuAction) per RESEARCH.md.
 export type ClientMenuCallbackResult = {
   clientMenuAction: string;
   id?: number;

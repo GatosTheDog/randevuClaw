@@ -55,7 +55,6 @@ const mockBusiness: Business = {
   allowMultiBooking: false,
   cancellationCutoffEnabled: false,
   cancellationCutoffHours: 24,
-  slotlessRequestsEnabled: false,
   lastSessionThresholdEnabled: false,
   lastSessionThresholdCount: 1,
   onboardingCompleted: true,
@@ -162,11 +161,11 @@ describe('sendEscalationToAdmin', () => {
   it('falls back to clientTelegramId when relationship not found', async () => {
     const queries = require('../src/database/queries');
     queries.findClientBusinessRelationship.mockResolvedValue(null);
-    await sendEscalationToAdmin(mockBusiness, CLIENT_TELEGRAM_ID, 'κράτηση μαθήματος', 'slotless_disabled');
+    await sendEscalationToAdmin(mockBusiness, CLIENT_TELEGRAM_ID, 'κράτηση μαθήματος', 'membership_expired');
     const telegramClient = require('../src/telegram/client');
     const msgText = telegramClient.sendTelegramMessageWithKeyboard.mock.calls[0][1] as string;
     expect(msgText).toContain(CLIENT_TELEGRAM_ID);
-    expect(msgText).toContain('οι αιτήσεις χωρίς slot δεν είναι ενεργές');
+    expect(msgText).toContain('η συνδρομή έχει λήξει ή εξαντληθεί');
   });
 
   it('maps class_full reason to correct Greek phrase', async () => {
@@ -174,13 +173,6 @@ describe('sendEscalationToAdmin', () => {
     const telegramClient = require('../src/telegram/client');
     const msgText = telegramClient.sendTelegramMessageWithKeyboard.mock.calls[0][1] as string;
     expect(msgText).toContain('το μάθημα είναι πλήρες');
-  });
-
-  it('maps slotless_disabled reason to correct Greek phrase', async () => {
-    await sendEscalationToAdmin(mockBusiness, CLIENT_TELEGRAM_ID, 'αίτηση', 'slotless_disabled');
-    const telegramClient = require('../src/telegram/client');
-    const msgText = telegramClient.sendTelegramMessageWithKeyboard.mock.calls[0][1] as string;
-    expect(msgText).toContain('οι αιτήσεις χωρίς slot δεν είναι ενεργές');
   });
 
   it('includes approve + reply buttons when instanceId is provided', async () => {

@@ -12,7 +12,6 @@ import * as registryModule from '../../src/telegram/registry';
 import * as billingQueries from '../../src/billing/queries';
 import * as calendarSync from '../../src/calendar/sync';
 import * as sessionManager from '../../src/session/manager';
-import * as slotlessRequests from '../../src/session/slotless-requests';
 import { db } from '../../src/database/db';
 import { CALENDAR_REMOVE_NOTE_GREEK, CALENDAR_RESCHEDULE_NOTE_GREEK } from '../../src/calendar/client-link';
 import { GOOGLE_CONNECT_CALLBACK_DATA } from '../../src/google/constants';
@@ -28,7 +27,6 @@ jest.mock('../../src/onboarding/queries');
 jest.mock('../../src/onboarding/ai-owner-agent');
 jest.mock('../../src/billing/enforcement');
 jest.mock('../../src/session/manager');
-jest.mock('../../src/session/slotless-requests');
 jest.mock('../../src/telegram/escalation', () => ({
   sendEscalationToAdmin: jest.fn().mockResolvedValue(undefined),
   buildEscalationKeyboard: jest.fn().mockReturnValue([[{ text: 'x', callback_data: 'escl:reply:1' }]]),
@@ -90,7 +88,6 @@ const mFindMembership = m(billingQueries.findMembershipByBooking);
 const mSync = m(calendarSync.syncBookingToCalendar);
 const mDelete = m(calendarSync.deleteBookingFromCalendar);
 const mBookSession = m(sessionManager.bookSessionInstance);
-const mApproveSlotless = m(slotlessRequests.approveSlotlessRequest);
 const mDbSelect = db.select as unknown as jest.Mock;
 
 let updateCounter = 1000;
@@ -318,35 +315,6 @@ describe('escl:approve (owner-approved exception)', () => {
     expect(mSync).not.toHaveBeenCalled();
     const [clientText] = textsTo(CLIENT_ID);
     expect(clientText).toBe('Η κράτησή σας εγκρίθηκε από τον διαχειριστή! Θα σας δούμε σύντομα.');
-  });
-});
-
-describe('slotless:req_approve', () => {
-  beforeEach(() => {
-    (require('../../src/onboarding/queries').findBusinessByOwnerTelegramId as jest.Mock).mockResolvedValue({
-      ...BUSINESS,
-    });
-  });
-
-  it('Test 8a: confirmed booking yields the original sentence plus the link', async () => {
-    mApproveSlotless.mockResolvedValue({ booking: { ...CONFIRMED }, request: { id: 5 } } as any);
-
-    await post(callbackUpdate(OWNER_ID, 'slotless:req_approve:5'));
-
-    expect(mSync).toHaveBeenCalledTimes(1);
-    const [clientText] = textsTo(CLIENT_ID);
-    expect(clientText).toContain('Το αίτημα σας εγκρίθηκε! Η κράτησή σας επιβεβαιώθηκε για 2026-07-10 στις 10:00.');
-    expect(clientText).toContain(CALENDAR_URL_PREFIX);
-  });
-
-  it('Test 8b: null result keeps the owner error text and sends no link', async () => {
-    mApproveSlotless.mockResolvedValue(null);
-
-    await post(callbackUpdate(OWNER_ID, 'slotless:req_approve:5'));
-
-    expect(mSync).not.toHaveBeenCalled();
-    expect(textsTo(CLIENT_ID)).toHaveLength(0);
-    expect(textsTo(OWNER_ID)[0]).toContain('Δεν ήταν δυνατή η έγκριση');
   });
 });
 

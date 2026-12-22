@@ -42,10 +42,6 @@ jest.mock('../src/session/manager', () => ({
   bookSessionInstance: jest.fn(),
   releaseSessionCapacity: jest.fn(),
 }));
-jest.mock('../src/session/slotless-requests', () => ({
-  insertSlotlessRequest: jest.fn(),
-  countSlotlessRequestsSinceCheckin: jest.fn(),
-}));
 jest.mock('../src/business/availability', () => ({ checkAvailability: jest.fn() }));
 jest.mock('../src/utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
@@ -81,7 +77,6 @@ function makeContext(overrides: Partial<ToolContext['business']> = {}): ToolCont
       allowMultiBooking: false,
       cancellationCutoffEnabled: false,
       cancellationCutoffHours: 8,
-      slotlessRequestsEnabled: false,
       ...overrides,
     },
     clientPhone: '3941234567',

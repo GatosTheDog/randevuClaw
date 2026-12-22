@@ -317,8 +317,8 @@ export async function bookSessionInstance(
         // Phase 26 (CONF-02): links this booking back to the one it replaces
         // on a session-class reschedule; null for every other call site.
         rescheduledFromBookingId: rescheduledFromBookingId ?? null,
-        // Matches the existing 2-hour cutoff constant used by insertBooking/
-        // approveSlotlessRequest and the expiry sweep's own EXPIRY_CUTOFF_MS.
+        // Matches the existing 2-hour cutoff constant used by insertBooking
+        // and the expiry sweep's own EXPIRY_CUTOFF_MS.
         expiresAt: initialStatus === 'pending_owner_approval' ? new Date(Date.now() + 2 * 3600 * 1000) : null,
       })
       .onConflictDoNothing()

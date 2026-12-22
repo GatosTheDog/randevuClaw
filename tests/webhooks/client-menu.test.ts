@@ -138,7 +138,6 @@ const BASE_BUSINESS = {
   allowMultiBooking: false,
   cancellationCutoffEnabled: false,
   cancellationCutoffHours: 24,
-  slotlessRequestsEnabled: false,
   lastSessionThresholdEnabled: false,
   lastSessionThresholdCount: 1,
   onboardingCompleted: true,
@@ -428,11 +427,6 @@ describe('Suite A: parseCallbackData union parsing', () => {
   it('menu:settings → MenuCallbackResult', () => {
     const result = parseCallbackData('menu:settings');
     expect(result).toEqual({ menuAction: 'settings', id: undefined });
-  });
-
-  it('slotless:req_approve:5 → SlotlessCallbackResult', () => {
-    const result = parseCallbackData('slotless:req_approve:5');
-    expect(result).toEqual({ action: 'slotless:req_approve', slotlessRequestId: 5 });
   });
 
   // Edge cases

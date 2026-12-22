@@ -21,7 +21,6 @@ import { logger } from '../utils/logger';
 import { resolveOwnerDateQuery } from '../conversation/greek-preprocessor';
 import { weekdayOfIsoDate } from '../utils/timezone';
 import { listPackages, getClientActiveMembership, getAllClientsForBusiness, AllTimeClient } from '../billing/queries';
-import { listSlotlessRequestsForClient } from '../session/slotless-requests';
 import {
   handleCreatePackage,
   handleListPackages,
@@ -109,9 +108,9 @@ function setPendingServicePriceChange(
 }
 
 // ---------------------------------------------------------------------------
-// Phase 30 (UX-03): name-based client resolution for the 4 previously
+// Phase 30 (UX-03): name-based client resolution for the 3 previously
 // raw-ID-requiring tools (view_client_membership, assign_client_to_session,
-// send_renewal_reminder, list_slotless_requests). D-02: name-only, no raw
+// send_renewal_reminder). D-02: name-only, no raw
 // Telegram ID/phone fallback. D-03: a single generic "not found" string
 // covers both typos and clients with no clientName on file yet. D-04/D-05:
 // 2+ matches return a names-only text list — never senderPhone — for the
@@ -490,21 +489,6 @@ export const OWNER_TOOLS = [
         },
       },
       required: ['client_name', 'session_date', 'session_time'],
-    },
-  },
-  {
-    type: 'function' as const,
-    name: 'list_slotless_requests',
-    description: 'Εμφανίζει το ιστορικό αιτημάτων χωρίς διαθέσιμη θέση για έναν πελάτη.',
-    parameters: {
-      type: 'object',
-      properties: {
-        client_name: {
-          type: 'string',
-          description: 'Όνομα πελάτη (αρκεί μερικό ταίριασμα)',
-        },
-      },
-      required: ['client_name'],
     },
   },
   {
@@ -1050,28 +1034,6 @@ async function executeOwnerTool(
         ]
       );
       return '';
-    }
-
-    case 'list_slotless_requests': {
-      const clientName = String(args.client_name ?? '').trim();
-      // Phase 30 (UX-03): resolve the owner-supplied name to exactly one
-      // client before querying slotless requests.
-      const resolved = await resolveClientByName(business.id, clientName);
-      if (resolved.kind === 'none') return CLIENT_NOT_FOUND_MSG;
-      if (resolved.kind === 'ambiguous') return formatClientDisambiguation(resolved.matches);
-      const clientPhone = resolved.match.senderPhone;
-      // WR-02: never fall back to clientPhone here — resolveClientByName's
-      // filter guarantees clientName is truthy for a 'single' match, and
-      // D-05 forbids leaking senderPhone into owner-facing text if that
-      // ever changes. Use the same placeholder formatClientDisambiguation
-      // already uses instead.
-      const clientDisplayName = resolved.match.clientName ?? '(χωρίς όνομα)';
-      const requests = await listSlotlessRequestsForClient(business.id, clientPhone);
-      if (requests.length === 0) return `Δεν υπάρχουν αιτήματα χωρίς θέση για τον πελάτη ${clientDisplayName}.`;
-      const lines = requests.map((r, i) =>
-        `${i + 1}. ${r.requestedSessionDate} ${r.requestedSessionTime} — ${r.status === 'pending' ? 'Εκκρεμεί' : r.status === 'approved' ? 'Εγκρίθηκε' : 'Απορρίφθηκε'}`
-      );
-      return `Αιτήματα χωρίς θέση (${requests.length}):\n${lines.join('\n')}`;
     }
 
     case 'set_last_session_threshold': {

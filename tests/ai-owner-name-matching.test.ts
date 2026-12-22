@@ -1,9 +1,9 @@
 // covers UX-03
-// Phase 30 Plan 01 Task 1 — proves the 4 previously raw-ID-requiring owner
+// Phase 30 Plan 01 Task 1 — proves the 3 previously raw-ID-requiring owner
 // tools (view_client_membership, assign_client_to_session,
-// send_renewal_reminder, list_slotless_requests) now resolve clients by
-// name via the shared resolveClientByName helper, with D-01 through D-05
-// disambiguation semantics and T-30-01 cross-business isolation.
+// send_renewal_reminder) now resolve clients by name via the shared
+// resolveClientByName helper, with D-01 through D-05 disambiguation
+// semantics and T-30-01 cross-business isolation.
 //
 // Mocking scaffold copied verbatim from tests/ai-owner-confirmation-policy.test.ts.
 
@@ -76,10 +76,6 @@ jest.mock('../src/session/manager', () => ({
   bookSessionInstance: jest.fn(),
 }));
 
-jest.mock('../src/session/slotless-requests', () => ({
-  listSlotlessRequestsForClient: jest.fn(),
-}));
-
 jest.mock('../src/invites/generator', () => ({
   sendBusinessInvite: jest.fn().mockResolvedValue(undefined),
 }));
@@ -93,7 +89,6 @@ import * as billingQueries from '../src/billing/queries';
 import * as billingTools from '../src/billing/tools';
 import * as telegramClient from '../src/telegram/client';
 import * as sessionManager from '../src/session/manager';
-import * as slotlessRequests from '../src/session/slotless-requests';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const mockCreate = (require('@google/genai') as any)._mockCreate as jest.Mock;
@@ -114,10 +109,6 @@ const mockedSendTelegramMessageWithKeyboard =
     typeof telegramClient.sendTelegramMessageWithKeyboard
   >;
 const mockListSessions = sessionManager.listSessions as jest.Mock;
-const mockedListSlotlessRequestsForClient =
-  slotlessRequests.listSlotlessRequestsForClient as jest.MockedFunction<
-    typeof slotlessRequests.listSlotlessRequestsForClient
-  >;
 
 // ---------------------------------------------------------------------------
 // Test fixtures
@@ -139,7 +130,6 @@ const MOCK_BUSINESS = {
   allowMultiBooking: false,
   cancellationCutoffEnabled: false,
   cancellationCutoffHours: 24,
-  slotlessRequestsEnabled: false,
   lastSessionThresholdEnabled: false,
   lastSessionThresholdCount: 1,
   onboardingCompleted: true,
@@ -463,61 +453,5 @@ describe('send_renewal_reminder (UX-03 name matching)', () => {
     );
     expect(mockedGetClientActiveMembership).not.toHaveBeenCalled();
     expect(mockedSendTelegramMessage).not.toHaveBeenCalled();
-  });
-});
-
-// ---------------------------------------------------------------------------
-// list_slotless_requests — single-match and zero-match wiring
-// ---------------------------------------------------------------------------
-
-describe('list_slotless_requests (UX-03 name matching)', () => {
-  it('resolves a single match and lists that client’s slotless requests', async () => {
-    mockedGetAllClientsForBusiness.mockResolvedValueOnce([SINGLE_CLIENT]);
-    mockedListSlotlessRequestsForClient.mockResolvedValueOnce([
-      {
-        id: 1,
-        businessId: MOCK_BUSINESS.id,
-        clientPhone: SINGLE_CLIENT.senderPhone,
-        requestedSessionDate: '2026-08-05',
-        requestedSessionTime: '09:00',
-        status: 'pending',
-        createdAt: new Date(),
-      } as any, // eslint-disable-line @typescript-eslint/no-explicit-any
-    ]);
-    mockCreate.mockResolvedValueOnce(
-      makeToolCall('list_slotless_requests', { client_name: 'Γιώργος' })
-    );
-
-    await aiOwnerAgent(
-      MOCK_BUSINESS as any, // eslint-disable-line @typescript-eslint/no-explicit-any
-      OWNER_TELEGRAM_ID,
-      'Δες τα αιτήματα χωρίς θέση του Γιώργου',
-      '2026-07-29'
-    );
-
-    expect(mockedListSlotlessRequestsForClient).toHaveBeenCalledWith(
-      MOCK_BUSINESS.id,
-      SINGLE_CLIENT.senderPhone
-    );
-    expect(extractToolResultText(1, 'list_slotless_requests')).toContain('2026-08-05');
-  });
-
-  it('returns the generic not-found message on zero matches, with no slotless-requests query', async () => {
-    mockedGetAllClientsForBusiness.mockResolvedValueOnce([]);
-    mockCreate.mockResolvedValueOnce(
-      makeToolCall('list_slotless_requests', { client_name: 'Αλέξανδρος' })
-    );
-
-    await aiOwnerAgent(
-      MOCK_BUSINESS as any, // eslint-disable-line @typescript-eslint/no-explicit-any
-      OWNER_TELEGRAM_ID,
-      'Δες τα αιτήματα χωρίς θέση του Αλέξανδρου',
-      '2026-07-29'
-    );
-
-    expect(extractToolResultText(1, 'list_slotless_requests')).toBe(
-      'Δεν βρέθηκε πελάτης με αυτό το όνομα.'
-    );
-    expect(mockedListSlotlessRequestsForClient).not.toHaveBeenCalled();
   });
 });

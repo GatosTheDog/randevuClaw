@@ -83,7 +83,6 @@ const mockBusiness: Business = {
   allowMultiBooking: false,
   cancellationCutoffEnabled: false,
   cancellationCutoffHours: 24,
-  slotlessRequestsEnabled: false,
   lastSessionThresholdEnabled: false,
   lastSessionThresholdCount: 1,
   onboardingCompleted: true,
@@ -343,7 +342,7 @@ describe('showSettingsMenu — keyboard shape', () => {
     telegramClient.sendTelegramMessage.mockResolvedValue({ messageId: 2 });
   });
 
-  test('sends a 9-row keyboard with the Google Calendar button before the 3 example-phrase buttons and the back button', async () => {
+  test('sends an 8-row keyboard with the Google Calendar button before the 3 example-phrase buttons and the back button', async () => {
     const telegramClient = require('../src/telegram/client');
     await showSettingsMenu('123', mockBusiness);
 
@@ -351,20 +350,20 @@ describe('showSettingsMenu — keyboard shape', () => {
     expect(sendCalls.length).toBe(1);
 
     const keyboard = sendCalls[0][2];
-    expect(keyboard.length).toBe(9);
-    expect(keyboard[4]).toEqual([
+    expect(keyboard.length).toBe(8);
+    expect(keyboard[3]).toEqual([
       { text: '📅 Σύνδεση Google Calendar', callback_data: 'menu:settings:calendar' },
     ]);
-    expect(keyboard[5]).toEqual([
+    expect(keyboard[4]).toEqual([
       { text: '📝 Ώρες Λειτουργίας — Παραδείγματα', callback_data: 'menu:settings:hours_examples' },
     ]);
-    expect(keyboard[6]).toEqual([
+    expect(keyboard[5]).toEqual([
       { text: '📝 Υπηρεσίες & Τιμές — Παραδείγματα', callback_data: 'menu:settings:services_examples' },
     ]);
-    expect(keyboard[7]).toEqual([
+    expect(keyboard[6]).toEqual([
       { text: '📝 Νέα Μαθήματα — Παραδείγματα', callback_data: 'menu:settings:classes_examples' },
     ]);
-    expect(keyboard[8]).toEqual([{ text: '« Πίσω στο Μενού', callback_data: 'menu:root' }]);
+    expect(keyboard[7]).toEqual([{ text: '« Πίσω στο Μενού', callback_data: 'menu:root' }]);
   });
 
   test('Google Calendar button reflects "manage" text and same callback_data when already connected', async () => {
@@ -374,22 +373,21 @@ describe('showSettingsMenu — keyboard shape', () => {
     const sendCalls = (telegramClient.sendTelegramMessageWithKeyboard as jest.Mock).mock.calls;
     const keyboard = sendCalls[0][2];
 
-    expect(keyboard[4]).toEqual([
+    expect(keyboard[3]).toEqual([
       { text: '📅 Διαχείριση Google Calendar', callback_data: 'menu:settings:calendar' },
     ]);
   });
 
-  test('quick 260729-n05: all 4 toggle buttons read as corrected, complete Greek phrases (default mockBusiness — all flags false)', async () => {
+  test('quick 260729-n05: all 3 toggle buttons read as corrected, complete Greek phrases (default mockBusiness — all flags false)', async () => {
     const telegramClient = require('../src/telegram/client');
     await showSettingsMenu('123', mockBusiness);
 
     const sendCalls = (telegramClient.sendTelegramMessageWithKeyboard as jest.Mock).mock.calls;
     const keyboard = sendCalls[0][2];
 
-    expect(keyboard[0][0].text).toBe('Ενεργοποίηση αιτημάτων χωρίς slot');
-    expect(keyboard[1][0].text).toBe('Ενεργοποίηση πολιτικής ακύρωσης');
-    expect(keyboard[2][0].text).toBe('Έγκριση πολλαπλών κρατήσεων');
-    expect(keyboard[3][0].text).toBe('Ενεργοποίηση ειδοποίησης τελευταίου μαθήματος');
+    expect(keyboard[0][0].text).toBe('Ενεργοποίηση πολιτικής ακύρωσης');
+    expect(keyboard[1][0].text).toBe('Έγκριση πολλαπλών κρατήσεων');
+    expect(keyboard[2][0].text).toBe('Ενεργοποίηση ειδοποίησης τελευταίου μαθήματος');
   });
 
   test('quick 260729-n05: multi-booking toggle OFF-direction label reads "prohibition of multiple bookings" phrase', async () => {
@@ -399,7 +397,7 @@ describe('showSettingsMenu — keyboard shape', () => {
     const sendCalls = (telegramClient.sendTelegramMessageWithKeyboard as jest.Mock).mock.calls;
     const keyboard = sendCalls[0][2];
 
-    expect(keyboard[2][0].text).toBe('Απαγόρευση πολλαπλών κρατήσεων');
+    expect(keyboard[1][0].text).toBe('Απαγόρευση πολλαπλών κρατήσεων');
   });
 });
 
