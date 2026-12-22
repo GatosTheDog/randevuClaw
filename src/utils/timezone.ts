@@ -74,3 +74,16 @@ export function hoursUntilSession(sessionDate: string, sessionTime: string): num
     offsetHours * 3_600_000;
   return (sessionUTCMs - Date.now()) / 3_600_000;
 }
+
+// 261222-ewx (Part 1): thin, intention-revealing wrapper around
+// hoursUntilSession for callers that only need a past/future boolean (list
+// filters deciding whether a booking is still offered for
+// booking/cancellation/reschedule). Keeps the `<= 0` boundary choice in
+// exactly one place instead of re-deriving it at every call site. Mirrors
+// listSessions' own `excludePastToday` boundary (session/manager.ts) — a
+// session starting at exactly the current Athens minute is treated as
+// already started, so this is the logical negation of the strict `> 0`
+// check used there, not a new boundary rule.
+export function isAthensDateTimeInPast(sessionDate: string, sessionTime: string): boolean {
+  return hoursUntilSession(sessionDate, sessionTime) <= 0;
+}

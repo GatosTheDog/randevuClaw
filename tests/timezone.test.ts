@@ -1,4 +1,10 @@
-import { isoDateInAthens, weekdayOfIsoDate, addCalendarDays, hoursUntilSession } from '../src/utils/timezone';
+import {
+  isoDateInAthens,
+  weekdayOfIsoDate,
+  addCalendarDays,
+  hoursUntilSession,
+  isAthensDateTimeInPast,
+} from '../src/utils/timezone';
 
 describe('isoDateInAthens', () => {
   it('returns the next Athens calendar day when UTC+2 pushes past midnight', () => {
@@ -83,5 +89,51 @@ describe('hoursUntilSession', () => {
     const hours = hoursUntilSession('2026-03-29', '10:00');
     expect(hours).toBeGreaterThan(22);
     expect(hours).toBeLessThan(24);
+  });
+});
+
+describe('isAthensDateTimeInPast (261222-ewx Part 1)', () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('returns false for a far-future session', () => {
+    expect(isAthensDateTimeInPast('2099-01-01', '10:00')).toBe(false);
+  });
+
+  it('returns true for a far-past session', () => {
+    expect(isAthensDateTimeInPast('2000-01-01', '10:00')).toBe(true);
+  });
+
+  it('returns true for a same-day session 5 minutes in the past (Athens)', () => {
+    // 2026-07-09T10:00:00Z = 13:00 Athens (UTC+3, summer DST)
+    jest.useFakeTimers().setSystemTime(new Date('2026-07-09T10:00:00Z'));
+    expect(isAthensDateTimeInPast('2026-07-09', '12:55')).toBe(true);
+  });
+
+  it('returns false for a same-day session 5 minutes in the future (Athens)', () => {
+    // 2026-07-09T10:00:00Z = 13:00 Athens (UTC+3, summer DST)
+    jest.useFakeTimers().setSystemTime(new Date('2026-07-09T10:00:00Z'));
+    expect(isAthensDateTimeInPast('2026-07-09', '13:05')).toBe(false);
+  });
+
+  it('returns true (not false) when the session time equals the current Athens minute exactly', () => {
+    // Matches listSessions' existing `> 0` / here `<= 0` convention — same
+    // boundary, not a new one.
+    jest.useFakeTimers().setSystemTime(new Date('2026-07-09T10:00:00Z'));
+    expect(isAthensDateTimeInPast('2026-07-09', '13:00')).toBe(true);
+  });
+
+  it('stays DST-safe across the Europe/Athens spring-forward transition: a session 23 real hours ahead is NOT past', () => {
+    // Same fixture as hoursUntilSession's own DST test above: "now" is
+    // 2026-03-28T10:00 Athens (still EET); the session is the next day at
+    // 10:00 Athens (already EEST) — still in the future.
+    jest.useFakeTimers().setSystemTime(new Date('2026-03-28T08:00:00Z')); // 10:00 EET
+    expect(isAthensDateTimeInPast('2026-03-29', '10:00')).toBe(false);
+  });
+
+  it('stays DST-safe across the Europe/Athens spring-forward transition: a session from the transition day is past the day after', () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-03-30T08:00:00Z')); // day after the transition
+    expect(isAthensDateTimeInPast('2026-03-29', '10:00')).toBe(true);
   });
 });
