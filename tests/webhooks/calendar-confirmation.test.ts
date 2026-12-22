@@ -88,6 +88,7 @@ const mFindMembership = m(billingQueries.findMembershipByBooking);
 const mSync = m(calendarSync.syncBookingToCalendar);
 const mDelete = m(calendarSync.deleteBookingFromCalendar);
 const mBookSession = m(sessionManager.bookSessionInstance);
+const mFindSessionInstanceById = m(sessionManager.findSessionInstanceById);
 const mDbSelect = db.select as unknown as jest.Mock;
 
 let updateCounter = 1000;
@@ -285,13 +286,12 @@ describe('sbk approve/reject (CAL-07, D-05, D-02)', () => {
 
 describe('escl:approve (owner-approved exception)', () => {
   beforeEach(() => {
-    const chain: any = {
-      from: () => chain,
-      innerJoin: () => chain,
-      where: () => chain,
-      limit: () => Promise.resolve([{ serviceId: 2 }]),
-    };
-    mDbSelect.mockReturnValue(chain);
+    // The escl:approve dispatch branch (src/webhooks/telegram.ts) resolves the
+    // session via sessionManager.findSessionInstanceById, not a raw db.select
+    // join — jest.mock('../../src/session/manager') auto-mocks the module with
+    // no factory, so this must be stubbed explicitly or the handler returns
+    // early with "Το μάθημα δεν βρέθηκε." (deferred-items.md, quick 261222-ja4).
+    mFindSessionInstanceById.mockResolvedValue({ serviceId: 2 } as any);
     mBookSession.mockResolvedValue({ status: 'success', bookingId: 42 } as any);
   });
 
