@@ -1404,6 +1404,24 @@ describe('showClientBookings / showCancelBookingList — service name enrichment
 
     expect(mockedFindServiceById).toHaveBeenCalledTimes(1);
   });
+
+  it('showClientBookings passes excludePastToday=true to listClientBookings (261222-ewx Part 1)', async () => {
+    mockedListClientBookings.mockResolvedValue([]);
+
+    const result: ClientMenuCallbackResult = { clientMenuAction: 'bookings' };
+    await handleClientMenuCallback(result, BASE_BUSINESS as any, senderTelegramId);
+
+    expect(mockedListClientBookings).toHaveBeenCalledWith(BASE_BUSINESS.id, senderTelegramId, true);
+  });
+
+  it('showCancelBookingList passes excludePastToday=true to listClientBookings (261222-ewx Part 1)', async () => {
+    mockedListClientBookings.mockResolvedValue([]);
+
+    const result: ClientMenuCallbackResult = { clientMenuAction: 'cancel' };
+    await handleClientMenuCallback(result, BASE_BUSINESS as any, senderTelegramId);
+
+    expect(mockedListClientBookings).toHaveBeenCalledWith(BASE_BUSINESS.id, senderTelegramId, true);
+  });
 });
 
 // ---------------------------------------------------------------------------

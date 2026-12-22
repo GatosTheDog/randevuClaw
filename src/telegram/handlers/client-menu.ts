@@ -818,7 +818,7 @@ export async function handleRebookExecute(
  * If non-empty: formatted list + Cancel and Back buttons.
  */
 export async function showClientBookings(chatId: string, business: Business): Promise<void> {
-  const clientBookings = await listClientBookings(business.id, chatId);
+  const clientBookings = await listClientBookings(business.id, chatId, true);
 
   const backButton = { text: BACK_MENU_LABELS.CLIENT, callback_data: 'cmenu:root' };
   assertCallbackDataSize(backButton.callback_data);
@@ -865,7 +865,7 @@ export async function showCancelBookingList(
   business: Business,
   senderTelegramId: string
 ): Promise<void> {
-  const clientBookings = await listClientBookings(business.id, senderTelegramId);
+  const clientBookings = await listClientBookings(business.id, senderTelegramId, true);
 
   const backButton = { text: BACK_MENU_LABELS.CLIENT, callback_data: 'cmenu:root' };
   assertCallbackDataSize(backButton.callback_data);

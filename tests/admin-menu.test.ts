@@ -781,6 +781,15 @@ describe('TEST GROUP 6: Κρατήσεις list + admin cancel flow', () => {
     expect(keyboard[10]).toEqual([{ text: BACK_MENU_LABELS.ADMIN, callback_data: 'menu:clients:balance:42' }]);
   });
 
+  test('showClientBookingsList passes excludePastToday=true to listClientBookings (261222-ewx Part 1)', async () => {
+    const queries = require('../src/database/queries');
+    queries.listClientBookings.mockResolvedValue([]);
+
+    await showClientBookingsList('123', mockBusiness, 42);
+
+    expect(queries.listClientBookings).toHaveBeenCalledWith(mockBusiness.id, '30111222333', true);
+  });
+
   test('the Κρατήσεις button (menu:clients:bookings:<relId>) is present in showClientBalance keyboard both with and without a membership', async () => {
     const queries = require('../src/database/queries');
     const billingQueries = require('../src/billing/queries');

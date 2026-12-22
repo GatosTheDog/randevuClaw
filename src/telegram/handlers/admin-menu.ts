@@ -789,7 +789,7 @@ export async function showClientBookingsList(
   const backButton = { text: BACK_MENU_LABELS.ADMIN, callback_data: 'menu:clients:balance:' + relId };
   assertCallbackDataSize(backButton.callback_data);
 
-  const clientBookings = await listClientBookings(business.id, rel.senderPhone);
+  const clientBookings = await listClientBookings(business.id, rel.senderPhone, true);
 
   if (clientBookings.length === 0) {
     await sendTelegramMessageWithKeyboard(

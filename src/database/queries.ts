@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'async_hooks';
 import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import { db, appPool, runInTransaction, withConnectionRetry } from './db';
 import { logger } from '../utils/logger';
+import { isAthensDateTimeInPast } from '../utils/timezone';
 import {
   businesses,
   clientBusinessRelationships,
@@ -889,11 +890,19 @@ export async function incrementCalendarSyncRetryCount(bookingId: number): Promis
   return rows[0]?.calendarSyncRetryCount ?? 0;
 }
 
+// 261222-ewx (Part 1): excludePastToday mirrors listSessions' own flag
+// (session/manager.ts) and boundary convention. The default MUST stay
+// `false` because session/rebook-recurring.ts's resolveRebookCandidates
+// (queued for deletion in a separate task) and function-executor.ts's
+// listClientBookingsTool (the AI-chat "show my bookings" tool, out of scope
+// for this fix) both call this function with their original 2 arguments and
+// must see byte-for-byte unchanged rows.
 export async function listClientBookings(
   businessId: number,
-  clientPhone: string
+  clientPhone: string,
+  excludePastToday = false
 ): Promise<Booking[]> {
-  return getConn()
+  const rows = await getConn()
     .select()
     .from(bookings)
     .where(
@@ -904,6 +913,10 @@ export async function listClientBookings(
       )
     )
     .orderBy(bookings.calendarDate, bookings.calendarTime);
+  if (excludePastToday) {
+    return rows.filter((b) => !isAthensDateTimeInPast(b.calendarDate, b.calendarTime));
+  }
+  return rows;
 }
 
 /**
