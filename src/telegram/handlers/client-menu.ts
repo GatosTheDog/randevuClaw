@@ -23,6 +23,7 @@ import { sendEscalationToAdmin, EscalationReason } from '../escalation';
 import {
   InlineKeyboard,
   editTelegramMessageReplyMarkup,
+  editTelegramMessageText,
   sendTelegramMessage,
   sendTelegramMessageWithKeyboard,
   botTokenStore,
@@ -73,8 +74,25 @@ function assertCallbackDataSize(data: string): void {
 /**
  * Sends the four-button 2x2 client root menu keyboard (CMENU-01).
  * Shown when the client sends /start.
+ *
+ * 261222-ewx (Part 2, brief section 13a, deliberate minimal adoption): this
+ * is the ONE navigation hop wired to editTelegramMessageText for this quick
+ * task — it proves the helper end-to-end on the cheapest available path.
+ * Every other menu in this file still sends a new message; broader
+ * migration is the larger UI consolidation queued for Phase 0/E, which
+ * would collide with the cmenu:book:pick/series/rebook deletions already
+ * queued there. `messageId` is present only when this is reached via a
+ * callback tap (handleClientMenuCallback forwards the tapped message's id,
+ * itself threaded in from webhooks/telegram.ts's callback_query.message.
+ * message_id) — the /start-command call sites in webhooks/telegram.ts pass
+ * no messageId and are therefore completely unaffected, continuing to send
+ * a fresh message exactly as before.
  */
-export async function showClientRootMenu(chatId: string, business: Business): Promise<void> {
+export async function showClientRootMenu(
+  chatId: string,
+  business: Business,
+  messageId?: number
+): Promise<void> {
   const callbackDataBook = 'cmenu:book';
   const callbackDataBookings = 'cmenu:bookings';
   const callbackDataCancel = 'cmenu:cancel';
@@ -116,6 +134,18 @@ export async function showClientRootMenu(chatId: string, business: Business): Pr
 4. Υπόλοιπο μαθημάτων`;
   if (business.bookingMode === 'fixed_sessions') {
     menuText += '\n5. Επανάληψη περασμένου μήνα';
+  }
+
+  if (messageId !== undefined) {
+    try {
+      await editTelegramMessageText(chatId, messageId, menuText, keyboard);
+      return;
+    } catch (err) {
+      logger.warn(
+        { err, chatId, messageId },
+        'showClientRootMenu: edit-in-place failed, falling back to a new message'
+      );
+    }
   }
 
   await sendTelegramMessageWithKeyboard(chatId, menuText, keyboard);
@@ -1111,7 +1141,7 @@ export async function handleClientMenuCallback(
 
   switch (true) {
     case clientMenuAction === 'root':
-      await showClientRootMenu(chatId, business);
+      await showClientRootMenu(chatId, business, messageId);
       break;
 
     // Plan 18-02: book a class flow (date-first, Phase 30)

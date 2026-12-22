@@ -175,6 +175,12 @@ const mockedSendTelegramMessageWithKeyboard =
   telegramClient.sendTelegramMessageWithKeyboard as jest.MockedFunction<
     typeof telegramClient.sendTelegramMessageWithKeyboard
   >;
+// 261222-ewx (Part 2): editTelegramMessageText — telegramClient is already
+// auto-mocked for the whole file via jest.mock('../../src/telegram/client'),
+// so this export exists as a jest.fn() automatically once Task 3 lands.
+const mockedEditTelegramMessageText = telegramClient.editTelegramMessageText as jest.MockedFunction<
+  typeof telegramClient.editTelegramMessageText
+>;
 const mockedRouteConversationMessage =
   conversationRouter.routeConversationMessage as jest.MockedFunction<
     typeof conversationRouter.routeConversationMessage
@@ -664,6 +670,7 @@ describe('showClientRootMenu: booking button label reflects bookingMode (D-03)',
   beforeEach(() => {
     jest.clearAllMocks();
     mockedSendTelegramMessageWithKeyboard.mockResolvedValue({ messageId: 998 });
+    mockedEditTelegramMessageText.mockResolvedValue(undefined);
   });
 
   it('renders "Κράτηση μαθήματος" when business.bookingMode === fixed_sessions', async () => {
@@ -689,6 +696,73 @@ describe('showClientRootMenu: booking button label reflects bookingMode (D-03)',
         expect.arrayContaining([expect.objectContaining({ text: 'Κράτηση ραντεβού' })]),
       ])
     );
+  });
+
+  it('with a messageId, edits the existing message in place via editTelegramMessageText and does NOT send a new message (261222-ewx Part 2)', async () => {
+    await actualClientMenu.showClientRootMenu(CLIENT_TELEGRAM_ID, { ...BASE_BUSINESS }, 555);
+
+    expect(mockedEditTelegramMessageText).toHaveBeenCalledWith(
+      CLIENT_TELEGRAM_ID,
+      555,
+      expect.any(String),
+      expect.any(Array)
+    );
+    expect(mockedSendTelegramMessageWithKeyboard).not.toHaveBeenCalled();
+  });
+
+  it('with no messageId, sends a new message via sendTelegramMessageWithKeyboard and does NOT call editTelegramMessageText (261222-ewx Part 2)', async () => {
+    await actualClientMenu.showClientRootMenu(CLIENT_TELEGRAM_ID, { ...BASE_BUSINESS });
+
+    expect(mockedSendTelegramMessageWithKeyboard).toHaveBeenCalled();
+    expect(mockedEditTelegramMessageText).not.toHaveBeenCalled();
+  });
+
+  it('when editTelegramMessageText rejects, falls back to sendTelegramMessageWithKeyboard exactly once (261222-ewx Part 2)', async () => {
+    mockedEditTelegramMessageText.mockRejectedValueOnce(new Error('boom'));
+
+    await actualClientMenu.showClientRootMenu(CLIENT_TELEGRAM_ID, { ...BASE_BUSINESS }, 555);
+
+    expect(mockedSendTelegramMessageWithKeyboard).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// handleClientMenuCallback root case forwards messageId (261222-ewx Part 2)
+// ---------------------------------------------------------------------------
+
+describe('handleClientMenuCallback root case forwards messageId (261222-ewx Part 2)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockedEditTelegramMessageText.mockResolvedValue(undefined);
+    mockedSendTelegramMessageWithKeyboard.mockResolvedValue({ messageId: 998 });
+  });
+
+  // handleClientMenuCallback's 'root' case calls this module's own
+  // showClientRootMenu directly (a same-module function reference, not
+  // routed through the exports object the jest.mock factory above
+  // replaces), so the REAL showClientRootMenu body runs here regardless of
+  // the file-level mock — exactly like the pre-existing "dispatcher wires
+  // ... into showCancelConfirm" test below proves indirectly via real side
+  // effects rather than asserting on a same-module mocked function.
+  it('dispatching { clientMenuAction: "root" } with a messageId forwards it through to editTelegramMessageText', async () => {
+    const result: ClientMenuCallbackResult = { clientMenuAction: 'root' };
+    await handleClientMenuCallback(result, BASE_BUSINESS as any, CLIENT_TELEGRAM_ID, 777);
+
+    expect(mockedEditTelegramMessageText).toHaveBeenCalledWith(
+      CLIENT_TELEGRAM_ID,
+      777,
+      expect.any(String),
+      expect.any(Array)
+    );
+    expect(mockedSendTelegramMessageWithKeyboard).not.toHaveBeenCalled();
+  });
+
+  it('dispatching { clientMenuAction: "root" } with no messageId sends a new message instead of editing', async () => {
+    const result: ClientMenuCallbackResult = { clientMenuAction: 'root' };
+    await handleClientMenuCallback(result, BASE_BUSINESS as any, CLIENT_TELEGRAM_ID);
+
+    expect(mockedSendTelegramMessageWithKeyboard).toHaveBeenCalled();
+    expect(mockedEditTelegramMessageText).not.toHaveBeenCalled();
   });
 });
 
