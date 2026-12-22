@@ -89,7 +89,6 @@ const BUSINESS = {
   botToken: null,
   webhookId: null,
   webhookSecret: null,
-  enforcementPolicy: 'allow',
   bookingMode: 'open_slots',
   allowMultiBooking: false,
   cancellationCutoffEnabled: false,

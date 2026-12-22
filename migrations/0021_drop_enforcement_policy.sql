@@ -1,0 +1,21 @@
+-- Migration: 0021_drop_enforcement_policy.sql
+-- Purpose: Quick task 261222-g4h (Phase 0 deletion, brief 12a, R3) —
+--   deletes the businesses.enforcement_policy column (added by migration
+--   0007_enforcement_policy.sql). A live-production audit confirmed 'allow'
+--   on all 4 businesses and no client ever blocked; the 'block'/'flag'
+--   modes are removed, checkEnforcementAndGetMembership is replaced by the
+--   simplified getMembershipForBooking (src/billing/enforcement.ts), which
+--   never refuses a booking.
+--
+-- How to apply:
+--   npm run db:apply-sql -- migrations/0021_drop_enforcement_policy.sql
+--
+-- IRREVERSIBLE: dropping a column discards any data in it (and implicitly
+-- drops the enforcement_policy_valid CHECK constraint and the
+-- migration-0007 column-level GRANT along with the column — no separate
+-- statements needed). This statement is NOT run until after this task's
+-- source+test edits are independently verified clean.
+--
+-- Idempotency: DROP COLUMN IF EXISTS — safe to re-run.
+
+ALTER TABLE businesses DROP COLUMN IF EXISTS enforcement_policy;

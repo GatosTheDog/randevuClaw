@@ -16,7 +16,6 @@ function makeBusiness(overrides: Partial<Business> = {}): Business {
     botToken: null,
     webhookId: null,
     webhookSecret: null,
-    enforcementPolicy: 'allow',
     bookingMode: 'open_slots',
     allowMultiBooking: false,
     cancellationCutoffEnabled: false,
@@ -45,15 +44,6 @@ describe('buildPolicySummaryGreek unit tests', () => {
     expect(summary).toContain('6');
   });
 
-  it("enforcementPolicy='block' -> mentions membership is required", () => {
-    const business = makeBusiness({ enforcementPolicy: 'block' });
-
-    const summary = checker.buildPolicySummaryGreek(business);
-
-    expect(summary).not.toBe('');
-    expect(summary).toContain('συνδρομή');
-  });
-
   it("bookingMode='fixed_sessions' -> mentions fixed/scheduled sessions", () => {
     const business = makeBusiness({ bookingMode: 'fixed_sessions' });
 
@@ -61,12 +51,6 @@ describe('buildPolicySummaryGreek unit tests', () => {
 
     expect(summary).not.toBe('');
     expect(summary).toContain('προγράμματος');
-  });
-
-  it("enforcementPolicy='flag' alone (all other flags default) -> produces no policy text", () => {
-    const business = makeBusiness({ enforcementPolicy: 'flag' });
-
-    expect(checker.buildPolicySummaryGreek(business)).toBe('');
   });
 });
 

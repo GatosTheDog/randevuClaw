@@ -56,7 +56,6 @@ jest.mock('../src/billing/tools', () => ({
   handleListPackages: jest.fn().mockResolvedValue(''),
   handleDeactivatePackage: jest.fn().mockResolvedValue(''),
   handleViewClientMembership: jest.fn().mockResolvedValue('__MEMBERSHIP_TEXT__'),
-  handleSetEnforcementPolicy: jest.fn().mockResolvedValue(''),
   handleSetCancellationCutoff: jest.fn().mockResolvedValue(''),
   handleSetLastSessionThreshold: jest.fn().mockResolvedValue(''),
 }));
@@ -125,7 +124,6 @@ const MOCK_BUSINESS = {
   botToken: 'test-bot-token',
   webhookId: null,
   webhookSecret: null,
-  enforcementPolicy: 'allow',
   bookingMode: 'fixed_sessions',
   allowMultiBooking: false,
   cancellationCutoffEnabled: false,

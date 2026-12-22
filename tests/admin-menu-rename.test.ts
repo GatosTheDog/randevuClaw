@@ -45,7 +45,6 @@ const mockBusiness: Business = {
   botToken: 'test-bot-token',
   webhookId: 'test-webhook-id',
   webhookSecret: 'test-secret',
-  enforcementPolicy: 'allow',
   bookingMode: 'open_slots',
   allowMultiBooking: false,
   cancellationCutoffEnabled: false,

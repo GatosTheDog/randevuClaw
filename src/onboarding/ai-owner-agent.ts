@@ -26,7 +26,6 @@ import {
   handleListPackages,
   handleDeactivatePackage,
   handleViewClientMembership,
-  handleSetEnforcementPolicy,
   handleSetCancellationCutoff,
   handleSetLastSessionThreshold,
   CreatePackageResult,
@@ -367,26 +366,6 @@ export const OWNER_TOOLS = [
       required: ['client_name'],
     },
   },
-  // ---------------------------------------------------------------------------
-  // Phase 8: Enforcement policy tool (ENFC-01)
-  // ---------------------------------------------------------------------------
-  {
-    type: 'function' as const,
-    name: 'set_enforcement_policy',
-    description:
-      'Ορίζει την πολιτική κρατήσεων για πελάτες χωρίς ενεργή συνδρομή: "block" = μπλοκάρει (αρνείται κράτηση), "flag" = επιτρέπει αλλά ειδοποιεί τον ιδιοκτήτη, "allow" = επιτρέπει πάντα (προεπιλογή).',
-    parameters: {
-      type: 'object',
-      properties: {
-        policy: {
-          type: 'string',
-          enum: ['allow', 'block', 'flag'],
-          description: 'Πολιτική εφαρμογής: allow | block | flag',
-        },
-      },
-      required: ['policy'],
-    },
-  },
   // Phase 12: Cancellation cutoff tool (CANC-01, CANC-02)
   {
     type: 'function' as const,
@@ -619,8 +598,6 @@ interface ToolArgs {
   session_count?: number | null;
   package_name?: string;
   client_name?: string;
-  // Phase 8: enforcement policy (ENFC-01)
-  policy?: string;
   // Phase 10: session catalog fields (CLSS-01 through CLSS-05)
   weekdays?: string[];
   start_time?: string;
@@ -888,18 +865,6 @@ async function executeOwnerTool(
       );
     }
 
-    // -----------------------------------------------------------------------
-    // Phase 8: Enforcement policy case (ENFC-01 / T-08-12)
-    // -----------------------------------------------------------------------
-
-    case 'set_enforcement_policy': {
-      // withBusinessContext ensures the UPDATE on businesses runs under RLS
-      // for the correct tenant — T-08-12 mitigation (bypassing withBusinessContext
-      // would let the UPDATE run as admin db user, breaking tenant isolation).
-      return withBusinessContext(business.id, () =>
-        handleSetEnforcementPolicy(business.id, args as Record<string, unknown>)
-      );
-    }
 
     // Phase 12: Cancellation cutoff case (CANC-01, CANC-02)
     case 'set_cancellation_cutoff': {

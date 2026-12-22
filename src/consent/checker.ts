@@ -12,11 +12,10 @@ export const CONSENT_NOTICE_GREEK_TEMPLATE = (businessName: string): string =>
 // Quick task 260729-mlr: builds a Greek summary of only the non-default
 // booking-policy flags configured for this business, so a new client learns
 // the actual rules before hitting them mid-flow. Returns '' when every flag
-// is at its default (open_slots, no cutoff, 'allow' enforcement) — a
-// plain-vanilla business gets zero extra text.
+// is at its default (open_slots, no cutoff) — a plain-vanilla business gets
+// zero extra text.
 //
 // Deliberately excluded (not client-facing restrictions):
-// - enforcementPolicy === 'flag': transparent to the client, only alerts the owner.
 // - allowMultiBooking: a permissive capability, not a restriction to warn about.
 // - lastSessionThresholdEnabled: a later proactive renewal nudge, not an upfront rule.
 export const buildPolicySummaryGreek = (business: Business): string => {
@@ -30,10 +29,6 @@ export const buildPolicySummaryGreek = (business: Business): string => {
     lines.push(
       `Δεν επιτρέπεται ακύρωση μέσα σε ${business.cancellationCutoffHours} ώρες πριν το ραντεβού/μάθημα.`
     );
-  }
-
-  if (business.enforcementPolicy === 'block') {
-    lines.push('Απαιτείται ενεργή συνδρομή/πακέτο μαθημάτων για να κάνετε κράτηση.');
   }
 
   if (lines.length === 0) {

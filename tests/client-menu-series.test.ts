@@ -59,7 +59,7 @@ test('no series offer when multi-booking disabled', async () => {
 });
 
 test('series execute books base + extras sequentially', async () => {
-  (enforcement.checkEnforcementAndGetMembership as jest.Mock).mockResolvedValue({ allowed: true, membership: null });
+  (enforcement.getMembershipForBooking as jest.Mock).mockResolvedValue({ membership: null });
   (manager.bookSessionInstance as jest.Mock).mockResolvedValue({ status: 'success', bookingId: 9 });
   await handleBookSeriesExecute('42', business, '42', 1);
   expect((manager.bookSessionInstance as jest.Mock).mock.calls.map((c) => c[1])).toEqual([1, 2, 5]);
@@ -116,7 +116,7 @@ const ownerBusiness = { ...business, ownerTelegramId: '555', botToken: 'owner-bo
 const APPROVE_RE = /^sbk:(approve|reject):(\d+)$/;
 
 function arrangeBooking(result: unknown) {
-  (enforcement.checkEnforcementAndGetMembership as jest.Mock).mockResolvedValue({ allowed: true, membership: null });
+  (enforcement.getMembershipForBooking as jest.Mock).mockResolvedValue({ membership: null });
   (manager.bookSessionInstance as jest.Mock).mockResolvedValue(result);
   // botTokenStore is auto-mocked with the rest of telegram/client; run the callback for real.
   (client.botTokenStore.run as jest.Mock).mockImplementation((_token: string, fn: () => unknown) => fn());
@@ -181,14 +181,14 @@ test('legacy cmenu:book:series opens the picker pre-selected and books nothing',
 });
 
 test('a plain "Ναι" (cmenu:book:yes) books exactly one session even when later dates exist', async () => {
-  (enforcement.checkEnforcementAndGetMembership as jest.Mock).mockResolvedValue({ allowed: true, membership: null });
+  (enforcement.getMembershipForBooking as jest.Mock).mockResolvedValue({ membership: null });
   (manager.bookSessionInstance as jest.Mock).mockResolvedValue({ status: 'success', bookingId: 9 });
   await handleClientMenuCallback({ clientMenuAction: 'book:yes', id: 1 } as any, business, '42');
   expect((manager.bookSessionInstance as jest.Mock).mock.calls.map((c) => c[1])).toEqual([1]);
 });
 
 test('picker "Κράτηση" books base + only the selected extras', async () => {
-  (enforcement.checkEnforcementAndGetMembership as jest.Mock).mockResolvedValue({ allowed: true, membership: null });
+  (enforcement.getMembershipForBooking as jest.Mock).mockResolvedValue({ membership: null });
   (manager.bookSessionInstance as jest.Mock).mockResolvedValue({ status: 'success', bookingId: 9 });
   await handleClientMenuCallback({ clientMenuAction: 'book:picked:1', id: 0b10 } as any, business, '42'); // only instance 5
   expect((manager.bookSessionInstance as jest.Mock).mock.calls.map((c) => c[1])).toEqual([1, 5]);

@@ -80,7 +80,6 @@ function buildToolContextWithCutoff(
   business: {
     id: number;
     name: string;
-    enforcementPolicy?: string;
     bookingMode?: string;
     allowMultiBooking?: boolean;
   },
@@ -94,7 +93,6 @@ function buildToolContextWithCutoff(
       id: business.id,
       name: business.name ?? 'Test Business',
       ownerTelegramId: null,
-      enforcementPolicy: business.enforcementPolicy ?? 'allow',
       bookingMode: business.bookingMode ?? 'fixed_sessions',
       allowMultiBooking: business.allowMultiBooking ?? false,
       cancellationCutoffEnabled: cutoffEnabled,

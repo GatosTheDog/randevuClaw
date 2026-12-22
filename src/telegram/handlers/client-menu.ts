@@ -32,7 +32,7 @@ import { listSessions, bookSessionInstance, findSessionInstanceById } from '../.
 import { BACK_MENU_LABELS } from '../../utils/greek-messages';
 import { hoursUntilSession, isoDateInAthens, formatExpiryDateGreek } from '../../utils/timezone';
 import { buildWeekGridRows, callbackIdToDate, formatDateButtonLabel } from '../../utils/date-picker';
-import { checkEnforcementAndGetMembership } from '../../billing/enforcement';
+import { getMembershipForBooking } from '../../billing/enforcement';
 import {
   getClientActiveMembership,
   findMembershipByBooking,
@@ -166,24 +166,12 @@ export async function showBookDateList(chatId: string, business: Business): Prom
     membership !== null &&
     (membership.sessionsRemaining === null || membership.sessionsRemaining > 0);
 
-  if (!hasCapacity && business.enforcementPolicy === 'block') {
-    const keyboard: InlineKeyboard = [
-      [{ text: BACK_MENU_LABELS.CLIENT, callback_data: 'cmenu:root' }],
-    ];
-    await sendTelegramMessageWithKeyboard(
-      chatId,
-      'Για να κάνετε κράτηση, χρειάζεστε ενεργή συνδρομή. Επικοινωνήστε με τον διαχειριστή για ανανέωση.',
-      keyboard
-    );
-    return;
-  }
-
   const sessions = await listSessions(business.id, BOOKING_WINDOW_DAYS, true);
   const available = sessions.filter((s) => s.bookedCount < s.capacity);
 
   // D-11: a membership only covers slots up to its own expiry — cap the
-  // browsable date range to it regardless of enforcement policy, so a client
-  // is never offered a date they'd need to renew for before it even loads.
+  // browsable date range to it, so a client is never offered a date they'd
+  // need to renew for before it even loads.
   const cappedAtDate = membership ? isoDateInAthens(membership.expiresAt) : null;
   const withinMembership = cappedAtDate
     ? available.filter((s) => s.sessionDate <= cappedAtDate)
@@ -213,8 +201,8 @@ export async function showBookDateList(chatId: string, business: Business): Prom
       ? `Έχεις απεριόριστες συνεδρίες (ισχύουν έως ${formatExpiryDateGreek(membership.expiresAt)}).`
       : `Έχεις ${membership.sessionsRemaining} διαθέσιμα μαθήματα (ισχύουν έως ${formatExpiryDateGreek(membership.expiresAt)}).`;
   } else {
-    // !hasCapacity here only reaches this point under a non-'block' policy
-    // (flag/allow) — the 'block' case already returned above.
+    // No valid/capacity membership — booking never refuses outright; it is
+    // always sent to the owner for approval instead.
     banner = '⚠️ Δεν έχεις ενεργή συνδρομή. Η κράτηση θα σταλεί στον διαχειριστή για έγκριση.';
   }
 
@@ -357,19 +345,18 @@ export async function showBookConfirm(
 
 /**
  * Executes the booking after the client confirms (CMENU-04).
- * Runs enforcement gate before calling bookSessionInstance.
+ * Looks up the client's membership before calling bookSessionInstance.
  * senderTelegramId === chatId for private Telegram chats.
  */
 type BookOneResult =
   | { kind: 'success'; session: { sessionDate: string; sessionTime: string }; bookingId: number }
-  | { kind: 'not_allowed' }
   | { kind: 'not_found' }
   | { kind: 'full' }
   | { kind: 'already_booked' }
   | { kind: 'conflict'; status: string };
 
 /**
- * Books one session instance for the client: enforcement gate, booking,
+ * Books one session instance for the client: membership lookup, booking,
  * owner approval notification. Returns the outcome without messaging the
  * client, so single and series flows share it.
  *
@@ -383,11 +370,7 @@ async function bookOneInstance(
   instanceId: number,
   notifyOwner: boolean = true
 ): Promise<BookOneResult> {
-  const enforcementResult = await checkEnforcementAndGetMembership(
-    business.id,
-    senderTelegramId
-  );
-  if (!enforcementResult.allowed) return { kind: 'not_allowed' };
+  const { membership } = await getMembershipForBooking(business.id, senderTelegramId);
 
   // Resolve serviceId, sessionDate, and sessionTime via the shared,
   // businessId-scoped lookup (D-06) — also pulls sessionDate/sessionTime
@@ -404,7 +387,7 @@ async function bookOneInstance(
     senderTelegramId,
     serviceId,
     idempotencyKey,
-    enforcementResult.membership
+    membership
   );
 
   if (!bookResult || bookResult.status === 'full') return { kind: 'full' };
@@ -477,11 +460,6 @@ export async function handleBookSessionExecute(
   const result = await bookOneInstance(business, senderTelegramId, instanceId);
 
   switch (result.kind) {
-    case 'not_allowed':
-      await sendTelegramMessage(chatId, 'Δυστυχώς δεν ήταν δυνατή η κράτησή σας. Ο διαχειριστής ειδοποιήθηκε.');
-      await sendEscalationToAdmin(business, senderTelegramId, 'κράτηση μαθήματος', 'membership_expired');
-      logger.info({ businessId: business.id, senderTelegramId, reason: 'membership_expired' }, 'escalation triggered');
-      return;
     case 'not_found':
       await sendTelegramMessage(chatId, 'Το μάθημα δεν βρέθηκε.');
       return;
@@ -616,7 +594,6 @@ export async function handleBookSeriesExecute(
 
   const booked: string[] = [];
   const failed: string[] = [];
-  let blocked = false;
   for (const id of ids) {
     const res = await bookOneInstance(business, senderTelegramId, id);
     const label = dateTimeLabel(id === instanceId ? base : extras.find((e) => e.instanceId === id)!);
@@ -624,17 +601,7 @@ export async function handleBookSeriesExecute(
       booked.push(label);
     } else {
       failed.push(label);
-      if (res.kind === 'not_allowed') {
-        blocked = true;
-        break; // no active membership / credits left — later dates would fail too
-      }
     }
-  }
-
-  if (blocked && booked.length === 0) {
-    await sendTelegramMessage(chatId, 'Δυστυχώς δεν ήταν δυνατή η κράτησή σας. Ο διαχειριστής ειδοποιήθηκε.');
-    await sendEscalationToAdmin(business, senderTelegramId, 'κράτηση μαθήματος', 'membership_expired');
-    return;
   }
 
   let text = '';
@@ -643,7 +610,6 @@ export async function handleBookSeriesExecute(
   }
   if (failed.length > 0) {
     text += `${text ? '\n\n' : ''}Δεν ήταν δυνατή η κράτηση για:\n${failed.map((d) => `• ${d}`).join('\n')}`;
-    if (blocked) text += '\n(Δεν υπάρχουν αρκετά διαθέσιμα μαθήματα στη συνδρομή σου.)';
   }
   await sendTelegramMessage(chatId, text);
 

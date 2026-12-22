@@ -32,7 +32,6 @@ const BASE_BUSINESS = {
   botToken: 'test-onboarding-bot-token',
   webhookId: 'test-onboarding-webhook-id',
   webhookSecret: WEBHOOK_SECRET,
-  enforcementPolicy: 'allow',
   bookingMode: 'open_slots',
   allowMultiBooking: false,
   cancellationCutoffEnabled: false,

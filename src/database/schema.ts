@@ -41,12 +41,6 @@ export const businesses = pgTable('businesses', {
   // Phase 4 (nullable — D-07): HMAC secret for webhook signature verification
   // via constant-time comparison (crypto.timingSafeEqual, D-06).
   webhookSecret: text('webhook_secret'),
-  // Phase 8 (D-07): enforcement policy for clients with no active membership.
-  // 'allow' = proceed (default); 'block' = reject booking; 'flag' = allow with
-  // owner alert. NOT NULL with DEFAULT 'allow' — existing rows are safe after
-  // migration (permit-by-default). CHECK constraint in migration enforces valid
-  // values at DB level; Zod enforces at app level (Plan 05).
-  enforcementPolicy: text('enforcement_policy').notNull().default('allow'),
   // Phase 10 (CLSS-01): booking mode for this business. 'open_slots' = v1.2
   // behavior (availability-based, default); 'fixed_sessions' = class-schedule
   // mode. NOT NULL with DEFAULT 'open_slots' — existing rows are safe after

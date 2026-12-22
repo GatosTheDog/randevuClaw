@@ -298,7 +298,6 @@ describe('sendEscalationToAdmin — guard behaviors', () => {
     botToken: 'test-bot-token',
     webhookId: 'wh-1',
     webhookSecret: 'secret',
-    enforcementPolicy: 'block',
     bookingMode: 'fixed_sessions',
     allowMultiBooking: false,
     cancellationCutoffEnabled: false,

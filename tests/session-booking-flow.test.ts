@@ -86,7 +86,6 @@ function buildToolContext(
   business: {
     id: number;
     name: string;
-    enforcementPolicy?: string;
     bookingMode?: string;
     allowMultiBooking?: boolean;
   },
@@ -98,7 +97,6 @@ function buildToolContext(
       id: business.id,
       name: business.name ?? 'Test Business',
       ownerTelegramId: null,
-      enforcementPolicy: business.enforcementPolicy ?? 'allow',
       bookingMode: business.bookingMode ?? 'fixed_sessions',
       allowMultiBooking: business.allowMultiBooking ?? false,
     },
@@ -610,7 +608,6 @@ describe('SBOK-03: reschedule expiry gate', () => {
       {
         id: businessId,
         name: 'Test Business',
-        enforcementPolicy: 'allow',
         bookingMode: 'fixed_sessions',
         allowMultiBooking: false,
       },
@@ -677,7 +674,6 @@ describe('SBOK-03: reschedule expiry gate', () => {
       {
         id: businessId,
         name: 'Test Business',
-        enforcementPolicy: 'allow',
         bookingMode: 'fixed_sessions',
         allowMultiBooking: false,
       },
@@ -734,7 +730,6 @@ describe('SBOK-04: multi-session booking', () => {
     id: number;
     name: string;
     allowMultiBooking: boolean;
-    enforcementPolicy: string;
     bookingMode: string;
   };
   let serviceId: number;
@@ -756,7 +751,6 @@ describe('SBOK-04: multi-session booking', () => {
       id: businessId,
       name: 'Test Business',
       allowMultiBooking: true,
-      enforcementPolicy: 'allow',
       bookingMode: 'fixed_sessions',
     };
 
@@ -825,7 +819,6 @@ describe('SBOK-04: multi-session booking', () => {
       {
         id: businessId,
         name: 'Test Business',
-        enforcementPolicy: 'allow',
         bookingMode: 'fixed_sessions',
         allowMultiBooking: false,
       },

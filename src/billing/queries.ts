@@ -645,19 +645,6 @@ export async function getClientName(businessId: number, clientPhone: string): Pr
   return rows[0]?.clientName ?? null;
 }
 
-/**
- * Returns the enforcement policy for a business, or 'allow' if no row found
- * (backward-compatible fallback — D-08). Uses getConn() for RLS enforcement.
- */
-export async function getBusinessEnforcementPolicy(businessId: number): Promise<string> {
-  const rows = await getConn()
-    .select({ enforcementPolicy: businesses.enforcementPolicy })
-    .from(businesses)
-    .where(eq(businesses.id, businessId))
-    .limit(1);
-  return rows[0]?.enforcementPolicy ?? 'allow';
-}
-
 // ---------------------------------------------------------------------------
 // Phase 8: Session deduction write operations
 // ---------------------------------------------------------------------------
@@ -794,26 +781,6 @@ export async function restoreCredit(
     .where(eq(memberships.id, membershipId));
 
   logger.info({ membershipId, bookingId }, 'Credit restored');
-}
-
-/**
- * Updates the enforcement policy for a business. Uses getConn() so it
- * participates in the withBusinessContext RLS transaction when called from
- * ai-owner-agent.ts (D-09).
- *
- * Allowed values: 'allow' | 'block' | 'flag' (enforced at DB level via CHECK
- * constraint in migration 0007 and at app level via Zod in billing/tools.ts).
- */
-export async function setBusinessEnforcementPolicy(
-  businessId: number,
-  policy: string
-): Promise<void> {
-  await getConn()
-    .update(businesses)
-    .set({ enforcementPolicy: policy })
-    .where(eq(businesses.id, businessId));
-
-  logger.info({ businessId, policy }, 'Enforcement policy updated');
 }
 
 /**

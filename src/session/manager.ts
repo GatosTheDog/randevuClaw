@@ -241,7 +241,7 @@ export async function bookSessionInstance(
   // from handleBookSessionExecute (client-menu.ts), which itself runs inside
   // telegram.ts's outer withBusinessContext wrap AND has already taken a
   // SELECT ... FOR UPDATE lock on the client's memberships row (via
-  // checkEnforcementAndGetMembership -> getActiveMembershipForDeduction,
+  // getMembershipForBooking -> getActiveMembershipForDeduction,
   // billing/queries.ts, .for('update')), opening a SECOND transaction here
   // checks out a DIFFERENT pooled connection whose deductSession write
   // (billing/queries.ts) contends for a lock the FIRST (outer) connection is

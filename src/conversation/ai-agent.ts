@@ -549,7 +549,7 @@ export async function aiBookingAgent(
       // Debug (db-connection-churn-and-transaction-scope, 261205-k13): each
       // tool call gets its own short transaction instead of sharing one long
       // transaction spanning the entire multi-round Gemini conversation. This
-      // is REQUIRED, not just defensive — checkEnforcementAndGetMembership's
+      // is REQUIRED, not just defensive — getMembershipForBooking's
       // SELECT FOR UPDATE (called by bookAppointmentTool) and
       // bookSessionInstance's capacity lock both need a single open
       // transaction held for exactly the duration of their own call; wrapping
@@ -561,7 +561,6 @@ export async function aiBookingAgent(
             id: business.id,
             name: business.name,
             ownerTelegramId: business.ownerTelegramId,
-            enforcementPolicy: business.enforcementPolicy,
             bookingMode: business.bookingMode,
             allowMultiBooking: business.allowMultiBooking,
             cancellationCutoffEnabled: business.cancellationCutoffEnabled,

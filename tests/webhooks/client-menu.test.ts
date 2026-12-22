@@ -133,7 +133,6 @@ const BASE_BUSINESS = {
   botToken: 'test-bot-token',
   webhookId: WEBHOOK_ID,
   webhookSecret: WEBHOOK_SECRET,
-  enforcementPolicy: 'block',
   bookingMode: 'fixed_sessions',
   allowMultiBooking: false,
   cancellationCutoffEnabled: false,
@@ -226,9 +225,9 @@ const mockedHandleInviteGeneration = adminMenuModule.handleInviteGeneration as j
 const mockedShowClientSelection = paymentFlowModule.showClientSelection as jest.MockedFunction<
   typeof paymentFlowModule.showClientSelection
 >;
-const mockedCheckEnforcementAndGetMembership =
-  enforcement.checkEnforcementAndGetMembership as jest.MockedFunction<
-    typeof enforcement.checkEnforcementAndGetMembership
+const mockedGetMembershipForBooking =
+  enforcement.getMembershipForBooking as jest.MockedFunction<
+    typeof enforcement.getMembershipForBooking
   >;
 const mockedBookSessionInstance = sessionManager.bookSessionInstance as jest.MockedFunction<
   typeof sessionManager.bookSessionInstance
@@ -767,9 +766,8 @@ describe('Suite C: booking flow via handleClientMenuCallback', () => {
     mockedSendTelegramMessageWithKeyboard.mockResolvedValue({ messageId: 998 });
     mockedBookSessionInstance.mockResolvedValue({ status: 'success', bookingId: 42 });
     mockedListSessions.mockResolvedValue([]);
-    // Default: enforcement allows
-    mockedCheckEnforcementAndGetMembership.mockResolvedValue({
-      allowed: true,
+    // Default: valid membership found
+    mockedGetMembershipForBooking.mockResolvedValue({
       shouldAlert: false,
       membership: { membershipId: 10 } as any,
     });
@@ -799,7 +797,7 @@ describe('Suite C: booking flow via handleClientMenuCallback', () => {
     const result: ClientMenuCallbackResult = { clientMenuAction: 'book:yes', id: instanceId };
     await handleClientMenuCallback(result, BASE_BUSINESS as any, senderTelegramId);
 
-    expect(mockedCheckEnforcementAndGetMembership).toHaveBeenCalledWith(
+    expect(mockedGetMembershipForBooking).toHaveBeenCalledWith(
       BASE_BUSINESS.id,
       senderTelegramId
     );
@@ -914,34 +912,6 @@ describe('Suite C: booking flow via handleClientMenuCallback', () => {
     );
   });
 
-  it('book:yes — enforcement blocks → standardised apology sent, sendEscalationToAdmin called, bookSessionInstance NOT called', async () => {
-    mockedCheckEnforcementAndGetMembership.mockResolvedValue({
-      allowed: false,
-      message: 'Για να κάνετε κράτηση, χρειάζεστε ενεργή συνδρομή.',
-      shouldAlert: false,
-      membership: null,
-    });
-
-    const result: ClientMenuCallbackResult = { clientMenuAction: 'book:yes', id: instanceId };
-    await handleClientMenuCallback(result, BASE_BUSINESS as any, senderTelegramId);
-
-    // ESCL-01: standardised apology replaces enforcement-specific message
-    expect(mockedSendTelegramMessage).toHaveBeenCalledWith(
-      senderTelegramId,
-      'Δυστυχώς δεν ήταν δυνατή η κράτησή σας. Ο διαχειριστής ειδοποιήθηκε.'
-    );
-    expect(mockedBookSessionInstance).not.toHaveBeenCalled();
-
-    // Escalation engine called with membership_expired (no instanceId at enforcement stage)
-    const { sendEscalationToAdmin } = require('../../src/telegram/escalation');
-    expect(sendEscalationToAdmin).toHaveBeenCalledWith(
-      BASE_BUSINESS,
-      senderTelegramId,
-      'κράτηση μαθήματος',
-      'membership_expired'
-    );
-  });
-
   it('book:yes — findSessionInstanceById returns null → "Το μάθημα δεν βρέθηκε." sent, bookSessionInstance NOT called (D-06)', async () => {
     mockedFindSessionInstanceById.mockResolvedValue(null);
 
@@ -1039,48 +1009,14 @@ describe('Suite C: booking flow via handleClientMenuCallback', () => {
 
   // Phase 30 (D-11): membership preview + expiry-date cap on the booking flow.
   describe('book — membership preview and expiry-date cap (D-11)', () => {
-    it('block policy + no membership → refuses outright with renew message, listSessions NOT called', async () => {
-      mockedGetClientActiveMembership.mockResolvedValue(null);
-
-      const result: ClientMenuCallbackResult = { clientMenuAction: 'book' };
-      await handleClientMenuCallback(result, BASE_BUSINESS as any, senderTelegramId);
-
-      expect(mockedSendTelegramMessageWithKeyboard).toHaveBeenCalledWith(
-        senderTelegramId,
-        'Για να κάνετε κράτηση, χρειάζεστε ενεργή συνδρομή. Επικοινωνήστε με τον διαχειριστή για ανανέωση.',
-        [[{ text: '« Πίσω', callback_data: 'cmenu:root' }]]
-      );
-      expect(mockedListSessions).not.toHaveBeenCalled();
-    });
-
-    it('block policy + exhausted membership (sessionsRemaining=0) → same refusal as no membership (CR-04)', async () => {
-      mockedGetClientActiveMembership.mockResolvedValue({
-        packageName: 'Test Pack',
-        sessionsRemaining: 0,
-        expiresAt: new Date('2030-01-01T00:00:00Z'),
-        isUnlimited: false,
-      });
-
-      const result: ClientMenuCallbackResult = { clientMenuAction: 'book' };
-      await handleClientMenuCallback(result, BASE_BUSINESS as any, senderTelegramId);
-
-      expect(mockedSendTelegramMessageWithKeyboard).toHaveBeenCalledWith(
-        senderTelegramId,
-        'Για να κάνετε κράτηση, χρειάζεστε ενεργή συνδρομή. Επικοινωνήστε με τον διαχειριστή για ανανέωση.',
-        [[{ text: '« Πίσω', callback_data: 'cmenu:root' }]]
-      );
-      expect(mockedListSessions).not.toHaveBeenCalled();
-    });
-
-    it('flag/allow policy + no membership → dates still shown, warning banner sent, listSessions IS called', async () => {
-      const allowBusiness = { ...BASE_BUSINESS, enforcementPolicy: 'allow' };
+    it('no active membership → dates still shown, warning banner sent, listSessions IS called', async () => {
       mockedGetClientActiveMembership.mockResolvedValue(null);
       mockedListSessions.mockResolvedValue([
         { instanceId: 1, catalogId: 1, sessionDate: '2026-08-01', sessionTime: '09:00', bookedCount: 0, capacity: 5, serviceId: 3 },
       ] as any);
 
       const result: ClientMenuCallbackResult = { clientMenuAction: 'book' };
-      await handleClientMenuCallback(result, allowBusiness as any, senderTelegramId);
+      await handleClientMenuCallback(result, BASE_BUSINESS as any, senderTelegramId);
 
       expect(mockedListSessions).toHaveBeenCalled();
       expect(mockedSendTelegramMessageWithKeyboard).toHaveBeenCalledWith(

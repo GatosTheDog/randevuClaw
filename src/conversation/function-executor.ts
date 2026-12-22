@@ -18,7 +18,7 @@ import { appendCancelCalendarNote } from '../calendar/client-link';
 import { processBookingConfirmedForCalendar } from '../calendar/confirmation';
 import { logger } from '../utils/logger';
 import { getClientActiveMembership, deductSession, getClientName, findMembershipByBooking, restoreCredit, linkRescheduledBooking } from '../billing/queries';
-import { checkEnforcementAndGetMembership } from '../billing/enforcement';
+import { getMembershipForBooking } from '../billing/enforcement';
 import { formatExpiryDateGreek, isoDateInAthens, hoursUntilSession } from '../utils/timezone';
 import { listSessions, bookSessionInstance } from '../session/manager';
 
@@ -27,7 +27,6 @@ export interface ToolContext {
     id: number;
     name: string;
     ownerTelegramId: string | null;
-    enforcementPolicy: string;
     /** Phase 11 (CLSS-01): 'open_slots' | 'fixed_sessions' */
     bookingMode: string;
     /** Phase 11 (SBOK-04): multi-booking gate */
@@ -212,17 +211,9 @@ async function bookAppointmentTool(
   const service = await findServiceById(context.business.id, parsed.service_id);
   if (!service) return { success: false, error: 'service_not_found' };
 
-  // Phase 8: enforcement pre-check (D-10 — must precede insertBooking).
-  // CR-01: use checkEnforcementAndGetMembership so booking-enforcement tests cover production path.
-  const enfResult = await checkEnforcementAndGetMembership(context.business.id, context.clientPhone);
-  if (!enfResult.allowed) {
-    return {
-      success: false,
-      error: 'no_membership',
-      message: enfResult.message ?? 'Για να κάνετε κράτηση, χρειάζεστε ενεργή συνδρομή. Επικοινωνήστε με ' + context.business.name + ' για ανανέωση.',
-    };
-  }
-  const membership = enfResult.membership;
+  // Phase 8: membership lookup (D-10 — must precede insertBooking).
+  // CR-01: use getMembershipForBooking so booking-enforcement tests cover production path.
+  const { membership, shouldAlert } = await getMembershipForBooking(context.business.id, context.clientPhone);
 
   const expiresAt = new Date(Date.now() + PENDING_BOOKING_TTL_MS);
   const booking = await insertBooking({
@@ -239,7 +230,7 @@ async function bookAppointmentTool(
     // Phase 8: flag alert (ENFC-03, D-11) — BEFORE alertOwnerNewBooking.
     // WR-01: wrapped in try/catch — flag alert is a notification, not a gate;
     // a Telegram failure must not orphan a committed booking row.
-    if (enfResult.shouldAlert && context.business.ownerTelegramId) {
+    if (shouldAlert && context.business.ownerTelegramId) {
       const clientName = await getClientName(context.business.id, context.clientPhone);
       const flagText =
         '⚠️ Νέα κράτηση από πελάτη χωρίς ενεργή συνδρομή: ' +
@@ -539,15 +530,8 @@ async function bookSessionTool(
       };
     }
 
-    // Single enforcement check before the loop — avoids redundant DB round-trips
-    const enfResult = await checkEnforcementAndGetMembership(context.business.id, context.clientPhone);
-    if (!enfResult.allowed) {
-      return {
-        success: false,
-        error: 'no_membership',
-        message: enfResult.message ?? 'Χρειάζεστε ενεργή συνδρομή για να κλείσετε μάθημα. Επικοινωνήστε με ' + context.business.name + ' για ανανέωση.',
-      };
-    }
+    // Single membership lookup before the loop — avoids redundant DB round-trips
+    const { membership } = await getMembershipForBooking(context.business.id, context.clientPhone);
 
     // D-01 (Phase 29, UX-01): excludePastToday=true — a same-day past-time
     // instance must be treated as a conflict, same as any other unavailable one.
@@ -570,7 +554,7 @@ async function bookSessionTool(
         context.clientPhone,
         session.serviceId,
         key,
-        enfResult.membership
+        membership
       );
       if (result.status === 'success') {
         booked.push(instanceId);
@@ -620,14 +604,7 @@ async function bookSessionTool(
     };
   }
 
-  const enfResult = await checkEnforcementAndGetMembership(context.business.id, context.clientPhone);
-  if (!enfResult.allowed) {
-    return {
-      success: false,
-      error: 'no_membership',
-      message: enfResult.message ?? 'Χρειάζεστε ενεργή συνδρομή για να κλείσετε μάθημα. Επικοινωνήστε με ' + context.business.name + ' για ανανέωση.',
-    };
-  }
+  const { membership } = await getMembershipForBooking(context.business.id, context.clientPhone);
 
   // D-01 (Phase 29, UX-01): excludePastToday=true — a same-day past-time
   // instance must return session_not_found, not be treated as bookable.
@@ -643,7 +620,7 @@ async function bookSessionTool(
     context.clientPhone,
     session.serviceId,
     context.idempotencyKey,
-    enfResult.membership
+    membership
   );
 
   if (result.status === 'full') {

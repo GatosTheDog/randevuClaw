@@ -13,7 +13,6 @@ jest.mock('../src/calendar/sync');
 jest.mock('../src/billing/queries', () => ({
   getActiveMembershipForDeduction: jest.fn(),
   getClientActiveMembership: jest.fn(),
-  getBusinessEnforcementPolicy: jest.fn(),
   findMembershipByBooking: jest.fn(),
   deductSession: jest.fn(),
   restoreCredit: jest.fn(),
@@ -62,9 +61,6 @@ const mockedRestoreCredit = billingQueries.restoreCredit as jest.MockedFunction<
 const mockedGetClientName = billingQueries.getClientName as jest.MockedFunction<
   typeof billingQueries.getClientName
 >;
-const mockedGetBusinessEnforcementPolicy = billingQueries.getBusinessEnforcementPolicy as jest.MockedFunction<
-  typeof billingQueries.getBusinessEnforcementPolicy
->;
 const mockedLinkRescheduledBooking = billingQueries.linkRescheduledBooking as jest.MockedFunction<
   typeof billingQueries.linkRescheduledBooking
 >;
@@ -73,7 +69,7 @@ const mockedGetClientActiveMembership = billingQueries.getClientActiveMembership
   typeof billingQueries.getClientActiveMembership
 >;
 
-const BUSINESS: ToolContext['business'] = { id: 1, name: 'Pilates Athens', ownerTelegramId: '999', enforcementPolicy: 'allow' };
+const BUSINESS: ToolContext['business'] = { id: 1, name: 'Pilates Athens', ownerTelegramId: '999' };
 const CONTEXT: ToolContext = { business: BUSINESS, clientPhone: 'c1', requestId: 'r1', idempotencyKey: 'ik1' };
 
 const SERVICE = {
@@ -114,7 +110,6 @@ describe('executeTool', () => {
     // Phase 8: safe defaults — no membership exists; no deduction row; client name not registered
     mockedGetActiveMembership.mockResolvedValue(null);
     mockedGetClientActiveMembership.mockResolvedValue(null);
-    mockedGetBusinessEnforcementPolicy.mockResolvedValue('allow');
     mockedFindMembershipByBooking.mockResolvedValue(null);
     mockedDeductSession.mockResolvedValue(undefined);
     mockedRestoreCredit.mockResolvedValue(undefined);
@@ -276,7 +271,6 @@ describe('executeTool', () => {
       botToken: null,
       webhookId: null,
       webhookSecret: null,
-      enforcementPolicy: 'allow',
       createdAt: new Date(),
     };
     mockedFindBusinessById.mockResolvedValue(fullBusiness);
@@ -384,12 +378,11 @@ describe('executeTool', () => {
 });
 
 describe('Phase 8: enforcement + session deduction', () => {
-  // Business + context with enforcementPolicy for Phase 8 tests
+  // Business + context for Phase 8 tests (simplified after quick 261222-g4h, R3)
   const PHASE8_BUSINESS: ToolContext['business'] = {
     id: 1,
     name: 'Pilates Athens',
     ownerTelegramId: '999',
-    enforcementPolicy: 'block',
   };
   const PHASE8_CONTEXT: ToolContext = {
     business: PHASE8_BUSINESS,
@@ -403,7 +396,6 @@ describe('Phase 8: enforcement + session deduction', () => {
     // Phase 8: safe defaults — same as parent describe
     mockedGetActiveMembership.mockResolvedValue(null);
     mockedGetClientActiveMembership.mockResolvedValue(null);
-    mockedGetBusinessEnforcementPolicy.mockResolvedValue('allow');
     mockedFindMembershipByBooking.mockResolvedValue(null);
     mockedDeductSession.mockResolvedValue(undefined);
     mockedRestoreCredit.mockResolvedValue(undefined);
@@ -411,61 +403,7 @@ describe('Phase 8: enforcement + session deduction', () => {
     mockedLinkRescheduledBooking.mockResolvedValue(undefined);
   });
 
-  it('block policy: executeTool(book_appointment) returns Greek refusal and does NOT call insertBooking when client has no active membership', async () => {
-    mockedFindServiceById.mockResolvedValue(SERVICE);
-    mockedGetBusinessEnforcementPolicy.mockResolvedValue('block');
-    // getActiveMembership returns null (no membership) — default from beforeEach
-    // insertBooking is mocked to confirm it is NOT called
-    mockedInsertBooking.mockResolvedValue(makeBooking());
-
-    const result = await executeTool(
-      'book_appointment',
-      { business_id: 1, service_id: 2, calendar_date: '2026-07-10', calendar_time: '10:00' },
-      PHASE8_CONTEXT
-    );
-
-    expect(result.success).toBe(false);
-    expect(result.error).toBe('no_membership');
-    expect(typeof result.message).toBe('string');
-    expect(result.message as string).toContain('ενεργή συνδρομή');
-    // ENFC-02: insertBooking must NOT be called when block policy + no membership (D-10)
-    expect(mockedInsertBooking.mock.calls.length).toBe(0);
-  });
-
-  it('flag policy: executeTool(book_appointment) calls sendTelegramMessage with flag alert BEFORE sendTelegramMessageWithKeyboard when client has no active membership', async () => {
-    const flagContext: ToolContext = {
-      ...PHASE8_CONTEXT,
-      business: { ...PHASE8_BUSINESS, enforcementPolicy: 'flag' },
-    };
-    mockedGetBusinessEnforcementPolicy.mockResolvedValue('flag');
-    mockedFindServiceById.mockResolvedValue(SERVICE);
-    // getActiveMembership returns null (no membership) — default from beforeEach
-    mockedInsertBooking.mockResolvedValue(makeBooking());
-    mockedSendTelegramMessage.mockResolvedValue({ messageId: 100 });
-    mockedSendTelegramMessageWithKeyboard.mockResolvedValue({ messageId: 200 });
-
-    await executeTool(
-      'book_appointment',
-      { business_id: 1, service_id: 2, calendar_date: '2026-07-10', calendar_time: '10:00' },
-      flagContext
-    );
-
-    // Flag alert must have been sent with the owner's telegram ID and contain flag text
-    expect(mockedSendTelegramMessage).toHaveBeenCalledWith(
-      '999',
-      expect.stringContaining('χωρίς ενεργή συνδρομή')
-    );
-    // ENFC-03 / D-11: sendTelegramMessage (flag alert) must fire BEFORE sendTelegramMessageWithKeyboard (owner keyboard)
-    const flagCallOrder = mockedSendTelegramMessage.mock.invocationCallOrder[0];
-    const keyboardCallOrder = mockedSendTelegramMessageWithKeyboard.mock.invocationCallOrder[0];
-    expect(flagCallOrder).toBeLessThan(keyboardCallOrder);
-  });
-
   it('finite membership: executeTool(book_appointment) calls deductSession(membershipId, bookingId, idempotencyKey) after insertBooking succeeds', async () => {
-    const allowContext: ToolContext = {
-      ...PHASE8_CONTEXT,
-      business: { ...PHASE8_BUSINESS, enforcementPolicy: 'allow' },
-    };
     mockedFindServiceById.mockResolvedValue(SERVICE);
     mockedGetActiveMembership.mockResolvedValue({
       id: 10,
@@ -478,17 +416,13 @@ describe('Phase 8: enforcement + session deduction', () => {
     await executeTool(
       'book_appointment',
       { business_id: 1, service_id: 2, calendar_date: '2026-07-10', calendar_time: '10:00' },
-      allowContext
+      PHASE8_CONTEXT
     );
 
     expect(mockedDeductSession).toHaveBeenCalledWith(10, 42, 'booking:42:deduction');
   });
 
   it('unlimited membership (sessionsRemaining: null): executeTool(book_appointment) does NOT call deductSession', async () => {
-    const allowContext: ToolContext = {
-      ...PHASE8_CONTEXT,
-      business: { ...PHASE8_BUSINESS, enforcementPolicy: 'allow' },
-    };
     mockedFindServiceById.mockResolvedValue(SERVICE);
     mockedGetActiveMembership.mockResolvedValue({
       id: 10,
@@ -501,7 +435,7 @@ describe('Phase 8: enforcement + session deduction', () => {
     await executeTool(
       'book_appointment',
       { business_id: 1, service_id: 2, calendar_date: '2026-07-10', calendar_time: '10:00' },
-      allowContext
+      PHASE8_CONTEXT
     );
 
     // D-06: unlimited membership — deductSession must NOT be called

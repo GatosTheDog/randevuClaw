@@ -73,8 +73,6 @@ export interface Business {
   botToken: string | null;
   webhookId: string | null;
   webhookSecret: string | null;
-  /** Phase 8 (D-07): 'allow' | 'block' | 'flag' — controls booking-engine behaviour when client has no active membership. */
-  enforcementPolicy: string;
   /** Phase 10 (CLSS-01): 'open_slots' | 'fixed_sessions' — determines which booking tools Gemini uses. */
   bookingMode: string;
   /** Phase 11 (SBOK-04): when true, clients may book multiple session instances in a single book_session call. */

@@ -26,7 +26,7 @@ jest.mock('../src/billing/queries', () => ({
   getActiveMembershipForDeduction: jest.fn(),
   deductSession: jest.fn(),
 }));
-jest.mock('../src/billing/enforcement', () => ({ checkEnforcementAndGetMembership: jest.fn() }));
+jest.mock('../src/billing/enforcement', () => ({ getMembershipForBooking: jest.fn() }));
 jest.mock('../src/calendar/sync', () => ({ deleteBookingFromCalendar: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('../src/telegram/escalation', () => ({
   sendEscalationToAdmin: jest.fn(),

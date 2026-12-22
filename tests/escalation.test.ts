@@ -50,7 +50,6 @@ const mockBusiness: Business = {
   botToken: 'test-bot-token-xyz',
   webhookId: 'test-webhook-id',
   webhookSecret: 'test-secret',
-  enforcementPolicy: 'block',
   bookingMode: 'fixed_sessions',
   allowMultiBooking: false,
   cancellationCutoffEnabled: false,

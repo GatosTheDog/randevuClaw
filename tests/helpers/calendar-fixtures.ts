@@ -15,7 +15,6 @@ export function makeBusiness(overrides: Partial<Business> = {}): Business {
     botToken: 'bot-token-1',
     webhookId: 'webhook-id-1',
     webhookSecret: 'webhook-secret-1',
-    enforcementPolicy: 'allow',
     bookingMode: 'fixed_sessions',
     allowMultiBooking: false,
     cancellationCutoffEnabled: false,

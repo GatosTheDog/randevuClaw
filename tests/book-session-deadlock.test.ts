@@ -9,7 +9,7 @@
 //   transaction that had already taken a SELECT ... FOR UPDATE lock on the
 //   client's memberships row (mirroring the real production call chain:
 //   src/webhooks/telegram.ts:1490 handleTelegramWebhookPost -> handleCallbackQuery
-//   -> handleBookSessionExecute -> checkEnforcementAndGetMembership ->
+//   -> handleBookSessionExecute -> getMembershipForBooking ->
 //   getActiveMembershipForDeduction, src/billing/queries.ts, .for('update')),
 //   the nested transaction's own deductSession write on that SAME row
 //   (src/billing/queries.ts) would block waiting for the outer transaction's
@@ -144,7 +144,7 @@ describe('book-session-deadlock-with-membership: self-deadlock falsification tes
       // Outer withBusinessContext mirrors telegram.ts:1490's
       // handleTelegramWebhookPost -> handleCallbackQuery wrap.
       const attempt = withBusinessContext(businessId, async () => {
-        // Mirrors checkEnforcementAndGetMembership's real behavior inside
+        // Mirrors getMembershipForBooking's real behavior inside
         // handleBookSessionExecute: takes SELECT ... FOR UPDATE on the
         // client's memberships row and holds it for the rest of THIS
         // (outer) transaction.

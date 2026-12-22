@@ -36,7 +36,7 @@ jest.mock('../src/billing/queries', () => ({
   restoreCredit: jest.fn(),
   linkRescheduledBooking: jest.fn(),
 }));
-jest.mock('../src/billing/enforcement', () => ({ checkEnforcementAndGetMembership: jest.fn() }));
+jest.mock('../src/billing/enforcement', () => ({ getMembershipForBooking: jest.fn() }));
 jest.mock('../src/session/manager', () => ({
   listSessions: jest.fn(),
   bookSessionInstance: jest.fn(),
@@ -72,7 +72,6 @@ function makeContext(overrides: Partial<ToolContext['business']> = {}): ToolCont
       id: 1,
       name: 'Pilates Athens',
       ownerTelegramId: '999',
-      enforcementPolicy: 'allow',
       bookingMode: 'fixed_sessions',
       allowMultiBooking: false,
       cancellationCutoffEnabled: false,

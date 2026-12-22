@@ -60,7 +60,6 @@ const mockBusiness = {
   botToken: BOT_TOKEN,
   webhookId: null,
   webhookSecret: null,
-  enforcementPolicy: 'allow',
   createdAt: new Date(),
 };
 

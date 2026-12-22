@@ -55,3 +55,28 @@ gap project-wide is out of scope here.
 `tests/ai-owner-view-schedule-for-date.test.ts` and
 `tests/function-executor-calendar.test.ts` pass cleanly after this task's
 edits (4/4 and 6/6 respectively).
+
+## Pre-existing TypeScript compile failure — tests/function-executor.test.ts
+
+This entire file fails ts-jest compilation on the pre-task HEAD (confirmed
+via `git stash` + re-run, commit `01ccbd4`), for 3 unrelated reasons, all
+present before any 261222-g4h edits:
+1. `ToolContext['business']` object literals (`BUSINESS`, `PHASE8_BUSINESS`)
+   are missing `bookingMode`/`allowMultiBooking`/`cancellationCutoffEnabled`/
+   `cancellationCutoffHours` (added by Phase 11/12, after this test file was
+   last fully updated).
+2. `queries.Business` object literal (`fullBusiness`) is missing the same
+   fields plus 3 more.
+3. `makeBooking()`'s return type has `sessionInstanceId?: number | null`
+   (optional) which is not assignable to `Booking.sessionInstanceId: number
+   | null` (required, no `undefined`).
+
+This is the file explicitly called out as stale in
+`tests/function-executor-calendar.test.ts`'s own header comment ("Factory
+mocks only: tests/function-executor.test.ts is stale and is deliberately
+left alone"). Task 3's required edits (removing `enforcementPolicy`,
+renaming `checkEnforcementAndGetMembership` → `getMembershipForBooking`,
+deleting the block/flag-policy tests) were still applied exactly as the plan
+specified — they do not fix and do not worsen the 3 pre-existing failures
+above, which require a separate fixture-modernization pass to resolve. Not
+fixed under this task per the scope-boundary rule.
