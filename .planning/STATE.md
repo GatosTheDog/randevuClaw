@@ -5,16 +5,16 @@ milestone_name: UX & Trust Polish
 current_phase: 26
 current_phase_name: Confirmation & Approval Policy
 status: planning
-stopped_at: "Completed 261205-k13-PLAN.md (quick task: fix DB connection churn and transaction scope)"
-last_updated: "2026-12-05T12:58:42.121Z"
+stopped_at: "Completed 261222-g4h-PLAN.md (quick task: Phase 0 deletion of rebook/slotless/enforcement_policy subsystems)"
+last_updated: "2026-12-22T11:46:34.319Z"
 last_activity: 2026-10-02
 last_activity_desc: Phase 25.1 complete, transitioned to Phase 26
 progress:
-  total_phases: 6
+  total_phases: 7
   completed_phases: 6
-  total_plans: 20
+  total_plans: 22
   completed_plans: 20
-  percent: 100
+  percent: 86
 ---
 
 # Project State
@@ -116,6 +116,7 @@ Last activity: 2026-10-02 — Phase 25.1 complete, transitioned to Phase 26
 | Phase quick P261102-az0 | 15min | 5 tasks | 9 files |
 | Phase 261205-jfc P1 | 10min | 3 tasks | 2 files |
 | Phase quick-261205-k13 P1 | 15min | 4 tasks | 8 files |
+| Phase 261222-g4h P1 | 98min | 3 tasks | 65 files |
 
 ## Accumulated Context
 
@@ -242,6 +243,9 @@ Recent decisions affecting current work:
 - [Phase ?]: Quick 261205-jfc: Fresh message per page tap (not in-place edit) since editTelegramMessageReplyMarkup only touches reply_markup, never message text
 - [Phase ?]: 261205-k13: idleTimeoutMillis=300000 (bounded, not unbounded) chosen for pool/appPool so an overnight-idle connection still eventually recycles
 - [Phase ?]: 261205-k13: wrapped the WHOLE executeTool call (not a slice) in ai-agent.ts per-tool-call withBusinessContext, required for checkEnforcementAndGetMembership's SELECT FOR UPDATE and bookSessionInstance's capacity lock
+- [Phase ?]: Quick 261222-g4h: renamed checkEnforcementAndGetMembership to getMembershipForBooking with a simplified {membership, shouldAlert} contract — no refusal path left after deleting enforcement_policy block/flag modes
+- [Phase ?]: Quick 261222-g4h: applied migrations 0019/0020/0021 to the live Neon DB only — no separate local randevuclaw_test DB configured in this execution environment
+- [Phase ?]: Quick 261222-g4h: cmenu:book:series/pick and allow_multi_booking deliberately NOT deleted in Phase 0 — deferred to v1.8 Phase E per brief 12b revision (production usage audit found clients actively using them to simulate standing schedules)
 
 ### Pending Todos
 
@@ -272,6 +276,7 @@ Recent decisions affecting current work:
 | 261205-jfc | Paginate admin client lists beyond the 20-row cap | 2026-12-05 | a7a2dfd | | [261205-jfc-paginate-admin-client-lists-beyond-the-2](./quick/261205-jfc-paginate-admin-client-lists-beyond-the-2/) |
 | 261205-k13 | Fix DB connection churn + transactions held across network I/O | 2026-12-05 | ac94e49 | Verified | [261205-k13-fix-db-connection-churn-and-transaction-](./quick/261205-k13-fix-db-connection-churn-and-transaction-/) |
 | 261205-k13 | Fix DB connection churn and transaction-scope resilience in client booking path | 2026-12-05 | ac94e49 | | [261205-k13-fix-db-connection-churn-and-transaction-](./quick/261205-k13-fix-db-connection-churn-and-transaction-/) |
+| 261222-g4h | v1.8 Phase 0: delete rebook/slotless/enforcement_policy subsystems | 2026-12-22 | 73a128f | | [261222-g4h-v1-8-phase-0-delete-slotless-enforcement](./quick/261222-g4h-v1-8-phase-0-delete-slotless-enforcement/) |
 
 ### Blockers/Concerns
 
@@ -355,8 +360,8 @@ Items acknowledged and deferred at v1.6 milestone close on 2026-07-28:
 
 ## Session Continuity
 
-Last session: 2026-12-05T12:58:16.753Z
-Stopped at: Completed 261205-k13-PLAN.md (quick task: fix DB connection churn and transaction scope)
+Last session: 2026-12-22T11:46:17.938Z
+Stopped at: Completed 261222-g4h-PLAN.md (quick task: Phase 0 deletion of rebook/slotless/enforcement_policy subsystems)
 Resume file: None
 
 **Phase 12 Plan 01 completed:** a940588, 6c5830e, 7d64f85
