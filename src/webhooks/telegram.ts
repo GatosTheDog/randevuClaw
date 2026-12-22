@@ -15,7 +15,6 @@ import {
   updateClientConsentGiven,
   findBusinessByWebhookId,
   withBusinessContext,
-  findBookingsByRebookGroupId,
 } from '../database/queries';
 import { getOrCreateClientRelationship, CONSENT_PROMPT_GREEK_TEMPLATE, CONSENT_KEYBOARD } from '../consent/checker';
 import { answerCallbackQuery, editTelegramMessageReplyMarkup, sendTelegramMessage, sendTelegramMessageWithKeyboard, botTokenStore, InlineKeyboard } from '../telegram/client';
@@ -670,12 +669,6 @@ export type SessionBookingCallbackResult = {
   sbkAction: 'approve' | 'reject';
   bookingId: number;
 };
-// Quick task 261102-az0 (R5/R6): owner approve/reject tap on an entire
-// "rebook last month's recurring slots" batch — rbk:<approve|reject>:<rebookGroupId>.
-export type RebookGroupCallbackResult = {
-  rbkAction: 'approve' | 'reject';
-  rebookGroupId: number;
-};
 // Phase 26 (CONF-01): owner confirm/abort tap on one of the 4 non-cancel_session
 // free-chat destructive tool-call confirmations — otc:<action>:<id>[:<secondId>]:<yes|no>.
 // Structurally identical to OwnerToolConfirmParams (ai-owner-agent.ts) so the
@@ -694,7 +687,7 @@ export type ConsentCallbackResult = { consentAction: 'yes' | 'no' };
 
 export function parseCallbackData(
   data: string | undefined
-): BookingCallbackResult | BillingCallbackResult | SlotlessCallbackResult | RenewalCallbackResult | EscalationCallbackResult | MenuCallbackResult | ClientMenuCallbackResult | SessionBookingCallbackResult | RebookGroupCallbackResult | OwnerToolConfirmCallbackResult | ConsentCallbackResult | null {
+): BookingCallbackResult | BillingCallbackResult | SlotlessCallbackResult | RenewalCallbackResult | EscalationCallbackResult | MenuCallbackResult | ClientMenuCallbackResult | SessionBookingCallbackResult | OwnerToolConfirmCallbackResult | ConsentCallbackResult | null {
   // Existing booking action pattern (unchanged — T-02-17)
   const bookingMatch = data?.match(/^(approve|reject|client_cancel)_(\d+)$/);
   if (bookingMatch) {
@@ -782,16 +775,6 @@ export function parseCallbackData(
     return {
       sbkAction: sbkMatch[1] as 'approve' | 'reject',
       bookingId: Number(sbkMatch[2]),
-    };
-  }
-
-  // Quick task 261102-az0: owner approve/reject on an entire rebook batch —
-  // rbk:<approve|reject>:<rebookGroupId>
-  const rbkMatch = data?.match(/^rbk:(approve|reject):(\d+)$/);
-  if (rbkMatch) {
-    return {
-      rbkAction: rbkMatch[1] as 'approve' | 'reject',
-      rebookGroupId: Number(rbkMatch[2]),
     };
   }
 
@@ -1284,54 +1267,6 @@ async function handleCallbackQuery(
       sbk.sbkAction === 'approve' ? 'Κράτηση εγκρίθηκε.' : 'Κράτηση απορρίφθηκε.'
     );
 
-    if (callbackQuery.message?.message_id) {
-      await editTelegramMessageReplyMarkup(senderTelegramId, callbackQuery.message.message_id, []);
-    }
-    return;
-  }
-
-  // ---------------------------------------------------------------------------
-  // Quick task 261102-az0 (R5/R6, T-quick-01): batched rebook-group owner
-  // approval/rejection — one tap resolves every booking in the group.
-  // Discriminant: 'rbkAction' in result → RebookGroupCallbackResult
-  // ---------------------------------------------------------------------------
-  if ('rbkAction' in parsed) {
-    const rbk = parsed as RebookGroupCallbackResult;
-
-    // Owner-only guard, identical ordering to the sbkAction branch above.
-    if (!isSenderOwner(business, senderTelegramId)) {
-      logger.warn({ senderTelegramId }, 'rbk callback from non-owner, ignoring');
-      return;
-    }
-
-    // businessId-scoped lookup IS the cross-tenant guard (T-quick-01) — a
-    // crafted rebookGroupId belonging to another tenant's batch resolves to
-    // an empty array, never another business's rows.
-    const groupBookings = await findBookingsByRebookGroupId(business.id, rbk.rebookGroupId);
-    if (groupBookings.length === 0) {
-      await sendTelegramMessage(senderTelegramId, 'Η ομάδα κρατήσεων δεν βρέθηκε.');
-      return;
-    }
-
-    let successCount = 0;
-    for (const booking of groupBookings) {
-      const result =
-        rbk.rbkAction === 'approve'
-          ? await approveSessionBooking(booking.id, business)
-          : await rejectSessionBooking(booking.id, business);
-      if (result.ok) successCount += 1;
-    }
-
-    await sendTelegramMessage(
-      senderTelegramId,
-      `Κράτηση ομάδας: ${successCount} από ${groupBookings.length} ${
-        rbk.rbkAction === 'approve' ? 'εγκρίθηκαν' : 'απορρίφθηκαν'
-      }.`
-    );
-
-    // The ONE shared owner message every booking in the group was stamped
-    // with via updateBookingOwnerMessageId (client-menu.ts's
-    // handleRebookExecute) — no extra DB read needed to find it.
     if (callbackQuery.message?.message_id) {
       await editTelegramMessageReplyMarkup(senderTelegramId, callbackQuery.message.message_id, []);
     }

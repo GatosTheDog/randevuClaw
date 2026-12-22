@@ -82,7 +82,6 @@ function makeBooking(overrides: Partial<Booking>): Booking {
     requestId: 'req-100',
     ownerTelegramMessageId: null,
     rescheduledFromBookingId: null,
-    rebookGroupId: null,
     calendarSyncStatus: 'synced',
     googleCalendarEventId: 'evt-100',
     calendarSyncRetryCount: 0,

@@ -510,7 +510,6 @@ describe('POST /webhooks/telegram/:webhookId — callback_query owner approval (
     requestId: 'req-42',
     ownerTelegramMessageId: 555,
     rescheduledFromBookingId: null,
-    rebookGroupId: null,
     calendarSyncStatus: 'pending',
     googleCalendarEventId: null,
     calendarSyncRetryCount: 0,
